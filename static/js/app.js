@@ -197,9 +197,14 @@ function telaAuth(modo) {
 
   ligarSenhas();
 
-  // Define a data máxima como hoje
+  // Define a data máxima usando a data local
   if (cad) {
-    $("#data_nascimento").max = new Date().toISOString().split("T")[0];
+    const hoje = new Date();
+    const ano = hoje.getFullYear();
+    const mes = String(hoje.getMonth() + 1).padStart(2, "0");
+    const dia = String(hoje.getDate()).padStart(2, "0");
+
+    $("#data_nascimento").max = `${ano}-${mes}-${dia}`;
   }
 
   $("#f").onsubmit = async e => {
@@ -209,8 +214,10 @@ function telaAuth(modo) {
     const v = id => $("#" + id)?.value ?? "";
 
     if (cad) {
-      if (!reNome.test(v("nome").trim()) ||
-          !reNome.test(v("sobrenome").trim())) {
+      if (
+        !reNome.test(v("nome").trim()) ||
+        !reNome.test(v("sobrenome").trim())
+      ) {
         return alerta("Informe nome e sobrenome válidos (apenas letras).");
       }
 
@@ -220,13 +227,24 @@ function telaAuth(modo) {
         return alerta("Informe sua data de nascimento.");
       }
 
-      const data = new Date(nascimento + "T00:00:00");
-      const hoje = new Date();
+      const partes = nascimento.split("-").map(Number);
+      const [ano, mes, dia] = partes;
+      const data = new Date(ano, mes - 1, dia);
 
-      if (Number.isNaN(data.getTime()) || data > hoje) {
+      if (
+        partes.length !== 3 ||
+        data.getFullYear() !== ano ||
+        data.getMonth() !== mes - 1 ||
+        data.getDate() !== dia ||
+        data > new Date(
+          new Date().getFullYear(),
+          new Date().getMonth(),
+          new Date().getDate()
+        )
+      ) {
         return alerta("Informe uma data de nascimento válida.");
       }
-    }
+    } // Fechamento corrigido do if (cad)
 
     if (!$("#email").checkValidity() || !v("email").trim()) {
       return alerta("Informe um e-mail válido.");
@@ -287,7 +305,6 @@ function telaAuth(modo) {
     }
   };
 }
-
 
 function telaRecuperar() {
   app.innerHTML = `<div class="auth"><div class="lado" role="img" aria-label="Logo do Sincro"><div class="brilho"></div></div>
