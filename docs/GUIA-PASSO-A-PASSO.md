@@ -1,327 +1,267 @@
-# Guia passo a passo: GitHub, hospedagem e IA
+# Guia de configuração e hospedagem do Sincro
 
-Este guia leva o Sincro do seu computador até um site online, com a IA funcionando. Siga **na ordem**. Cada parte termina com uma checagem ("Deu certo se...") para você ter certeza de que pode avançar.
+Este guia explica como os serviços utilizados pelo Sincro estão organizados e como configurar a hospedagem, o banco de dados e o envio de e-mails.
 
-**Tempo estimado:** 1h30 a 2h na primeira vez.
-**Custo:** R$ 0 (GitHub, PythonAnywhere e Google AI Studio têm planos gratuitos).
+O Sincro já está publicado na internet. O usuário não precisa instalar Python, baixar o projeto ou executar comandos para acessar o site.
 
-> **Regra de ouro:** o arquivo `.env` (que guarda a chave da IA) **nunca** vai para o GitHub e a chave nunca aparece em prints ou mensagens. Se vazar, veja a [seção 6](#6-se-algo-der-errado).
+## 1. Acessar o Sincro
 
-## Índice
+O site está disponível no endereço:
 
-1. [Antes de tudo: rodar e testar no seu computador](#1-antes-de-tudo-rodar-e-testar-no-seu-computador)
-2. [Conseguir a chave da IA (Google Gemini)](#2-conseguir-a-chave-da-ia-google-gemini)
-3. [Enviar o projeto para o GitHub](#3-enviar-o-projeto-para-o-github)
-4. [Hospedar no PythonAnywhere](#4-hospedar-no-pythonanywhere)
-   - [Alternativa: hospedar no Render](#4b-alternativa-hospedar-no-render-se-o-pythonanywhere-não-funcionar)
-5. [Testar tudo online e checklist final](#5-testar-tudo-online-e-checklist-final)
-6. [Se algo der errado](#6-se-algo-der-errado)
-7. [Como atualizar o site depois](#7-como-atualizar-o-site-depois)
+https://sincro-a16p.onrender.com/
 
----
+Para utilizar:
 
-## 1. Antes de tudo: rodar e testar no seu computador
+1. Abra o endereço pelo navegador.
+2. Crie uma conta ou entre com uma conta existente.
+3. Utilize as funcionalidades disponíveis no site.
 
-1. Extraia o `sincro.zip` (botão direito, **Extrair tudo**).
-2. Dentro da pasta `sincro` (a que tem o `app.py`), clique na barra de endereço do Explorador, digite `cmd` e aperte Enter.
-3. Rode, um de cada vez:
-   ```
-   python -m venv venv
-   venv\Scripts\activate
-   pip install -r requirements.txt
-   copy .env.example .env
-   python test_api.py
-   python app.py
-   ```
-4. Abra **http://127.0.0.1:5000** no navegador.
+O acesso funciona pelo computador e pelo celular.
 
-**Deu certo se:** o `test_api.py` termina com "Tudo certo!" e o site abre, deixando você criar uma conta.
+## 2. Serviços utilizados
 
-Se aparecer "python não é reconhecido", reinstale o Python em [python.org/downloads](https://www.python.org/downloads/) marcando **Add python.exe to PATH**.
+O funcionamento do projeto depende principalmente de três serviços.
 
----
-
-## 2. Conseguir a chave da IA (Google Gemini)
-
-1. Acesse [aistudio.google.com](https://aistudio.google.com) e entre com sua conta Google.
-2. Procure **Get API key** (Obter chave de API) e clique em **Create API key** (Criar chave de API). Se pedir um projeto, escolha "Create API key in new project".
-3. **Copie** a chave (um texto longo que começa com `AIza...`).
-4. Na pasta do projeto, abra o arquivo `.env` com o Bloco de Notas e cole a chave:
-   ```
-   GEMINI_API_KEY=AIza...sua_chave_aqui
-   ```
-   Salve o arquivo. **Não coloque aspas e não deixe espaços.** Deixe `GEMINI_MODEL=` vazio (o Sincro escolhe o melhor modelo disponível sozinho).
-5. No terminal, pare o servidor (`Ctrl + C`) e rode `python app.py` de novo.
-6. No site, entre na sua conta, vá em **Nova com IA** e clique em **Testar a conexão com a IA**.
-
-**Deu certo se:** aparece "✅ A IA está funcionando (modelo ...)". Depois faça uma rotina de teste: ela deve sair **sem** o selo "Modo automático".
-
-**Se aparecer ⚠️,** a mensagem diz o motivo. Os mais comuns:
-
-| Mensagem | O que fazer |
+| Serviço | Responsabilidade |
 |---|---|
-| A chave foi recusada | Gere outra chave no AI Studio e cole de novo no `.env` (sem aspas nem espaços) |
-| GEMINI_API_KEY não configurada | A linha do `.env` está vazia, ou você não reiniciou o servidor |
-| cota gratuita esgotada | O plano grátis tem limite por modelo. Espere um pouco; o Sincro tenta outros modelos sozinho |
-| modelo não disponível para a sua chave | Normal em alguns modelos; o Sincro tenta o próximo. Se todos falharem, gere uma chave em um projeto novo |
-| Não foi possível conectar ao Google | Sem internet, ou (em hospedagem) acesso bloqueado. Veja a seção 4 |
+| Render | Hospedagem da aplicação e disponibilização do site |
+| Neon | Banco de dados PostgreSQL |
+| Brevo | Envio dos e-mails de recuperação de senha |
 
-> **Atenção:** os limites do plano gratuito são baixos e o Google não os publica de forma fixa; no AI Studio dá para ver os seus. **Não fique testando a IA dezenas de vezes antes de apresentar**: guarde sua cota para a hora H. Se a cota acabar, o site continua funcionando no modo automático.
+O código-fonte fica no GitHub, que também é utilizado para enviar atualizações ao Render.
 
-> **Privacidade:** no plano gratuito, o Google pode usar o texto enviado para melhorar seus produtos. Não escreva dados sensíveis nos testes.
+## 3. Configurar o banco de dados — Neon
 
----
+O Neon fornece o PostgreSQL utilizado para armazenar os dados do Sincro.
 
-## 3. Enviar o projeto para o GitHub
+### Configuração
 
-### 3.1 Preparar
+1. Acesse https://neon.tech/.
+2. Entre na sua conta ou crie uma.
+3. Crie um projeto PostgreSQL.
+4. Acesse as informações de conexão do projeto.
+5. Copie a connection string disponibilizada pelo Neon.
+6. Guarde o endereço para configurar no Render.
 
-1. Crie uma conta em [github.com](https://github.com) (se ainda não tiver).
-2. Instale o Git: [git-scm.com/download/win](https://git-scm.com/download/win). Pode aceitar todas as opções padrão.
-3. Feche e abra o `cmd` e confira: `git --version`.
-4. Configure seu nome e e-mail (os mesmos do GitHub), uma vez só:
-   ```
-   git config --global user.name "Seu Nome"
-   git config --global user.email "seu-email@exemplo.com"
-   ```
+A connection string deve ser configurada na variável:
 
-### 3.2 Criar o repositório no site
+`DATABASE_URL`
 
-1. No GitHub, clique em **+** (canto superior direito), depois em **New repository**.
-2. **Repository name:** `sincro`.
-3. Escolha **Public** (recomendado: facilita a hospedagem e a banca ver o código. O projeto não tem segredos no código).
-4. **Não marque** "Add a README", nem `.gitignore`, nem licença (o projeto já tem os seus).
-5. Clique em **Create repository**. Deixe a página aberta: ela mostra o endereço, algo como `https://github.com/SEU_USUARIO/sincro.git`.
+**Importante:** essa informação contém credenciais de acesso ao banco. Não publique a connection string no GitHub nem compartilhe com outras pessoas.
 
-### 3.3 Enviar
+## 4. Configurar o envio de e-mails — Brevo
 
-No `cmd`, dentro da pasta do projeto:
+A Brevo é responsável pelo envio dos links de recuperação de senha.
 
-```
-git init
-git add .
-git status
-```
+### Configuração
 
-**PARE e confira a lista do `git status`.** Ela deve mostrar `app.py`, `static/`, `docs/`, `.env.example` etc. e **NÃO pode** mostrar:
+1. Acesse https://www.brevo.com/.
+2. Crie uma conta ou entre na conta existente.
+3. Configure um endereço de e-mail para utilizar como remetente.
+4. Realize a verificação solicitada pela plataforma.
+5. Acesse a área de chaves da API.
+6. Gere uma chave de API.
+7. Copie a chave e guarde em local seguro.
 
-- `.env` (só `.env.example` é permitido)
-- `sincro.db` ou qualquer `.db`
-- `.secret_key`
-- a pasta `venv/`
+As variáveis utilizadas são:
 
-Se algum aparecer, **não continue**: confira se o arquivo `.gitignore` está na pasta (ele é um arquivo oculto) e rode `git status` de novo.
+| Variável | Valor |
+|---|---|
+| `BREVO_API_KEY` | Chave gerada na Brevo |
+| `EMAIL_REMETENTE` | Endereço verificado |
+| `EMAIL_NOME` | Nome que aparecerá como remetente |
 
-Quando a lista estiver certa:
+A chave da API deve ficar somente nas configurações do servidor.
 
-```
-git commit -m "Primeira versão do Sincro"
-git branch -M main
-git remote add origin https://github.com/SEU_USUARIO/sincro.git
-git push -u origin main
-```
+## 5. Configurar a hospedagem — Render
 
-(Troque `SEU_USUARIO` pelo seu usuário do GitHub.) Na primeira vez, o Git abre uma janela do navegador pedindo para você entrar no GitHub: autorize.
+O Render hospeda a aplicação Flask e disponibiliza o site na internet.
 
-**Deu certo se:** ao recarregar a página do repositório no GitHub, aparecem os arquivos e o README com as imagens. Confirme que **não há** `.env` na lista de arquivos.
+### Configuração do serviço
 
-### 3.4 Se você enviou o `.env` por engano
+1. Acesse https://render.com/.
+2. Entre na conta conectada ao GitHub.
+3. Abra o serviço do Sincro.
+4. Confira se o repositório correto está conectado.
+5. Verifique se a branch de publicação está configurada corretamente.
 
-1. **Apague a chave imediatamente** no AI Studio (a chave exposta deve ser considerada comprometida) e crie outra.
-2. Remova o arquivo do repositório e envie de novo:
-   ```
-   git rm --cached .env
-   git commit -m "Remove .env"
-   git push
-   ```
-3. Como o arquivo continua no histórico, a chave antiga já não vale mais (você apagou). Pela mesma razão, nunca reutilize a chave antiga.
+Os comandos de publicação utilizados pelo projeto são:
 
----
+**Build Command:**
 
-## 4. Hospedar no PythonAnywhere
-
-O PythonAnywhere hospeda Flask de graça, **mantém o arquivo do banco (SQLite)** e libera os domínios do Google (`.googleapis.com` está na lista permitida do plano grátis), então a IA consegue funcionar.
-
-> **Sobre o plano grátis:** você tem 1 site no endereço `SEU_USUARIO.pythonanywhere.com`, com limites de uso de CPU. Para o plano grátis, o site precisa ser **renovado** periodicamente (aba Web, botão para estender; o serviço costuma avisar por e-mail). **Confira isso na véspera da apresentação.**
-
-### 4.1 Criar a conta
-
-1. Acesse [pythonanywhere.com](https://www.pythonanywhere.com) e clique em **Pricing & signup**, depois **Create a Beginner account**.
-2. Escolha o **nome de usuário** com cuidado: ele vira o endereço do site (`SEU_USUARIO.pythonanywhere.com`). Confirme o e-mail.
-
-### 4.2 Baixar o projeto no servidor
-
-1. No painel, aba **Consoles**, clique em **Bash** (abre um terminal).
-2. Rode (trocando pelo seu usuário do GitHub):
-   ```
-   git clone https://github.com/SEU_USUARIO/sincro.git
-   cd sincro
-   ```
-   Se o repositório for **privado**, o clone pede login; é mais simples deixar o repositório público ou, como alternativa, enviar o zip pela aba **Files** (Upload a file) e rodar `unzip sincro.zip` no console.
-
-### 4.3 Criar o ambiente virtual e instalar
-
-No mesmo console:
-```
-mkvirtualenv sincro-venv --python=python3.12
+```bash
 pip install -r requirements.txt
 ```
-Se der erro de versão, tente `python3.11` ou `python3.10` (use uma versão 3.10 ou superior disponível no PythonAnywhere). **Anote qual versão usou**: você vai escolher a mesma na aba Web.
 
-### 4.4 Configurar o `.env` no servidor
+**Start Command:**
 
-```
-cp .env.example .env
-nano .env
+```bash
+gunicorn app:app
 ```
 
-No editor `nano`, preencha:
+O Render utiliza esses comandos para instalar as dependências e iniciar a aplicação.
 
-```
-SECRET_KEY=cole_aqui_um_texto_aleatorio_longo
-GEMINI_API_KEY=AIza...sua_chave_aqui
-GEMINI_MODEL=
-```
+## 6. Configurar as variáveis de ambiente no Render
 
-Para gerar o `SECRET_KEY`, abra outra aba do console e rode `python -c "import secrets; print(secrets.token_hex(32))"`, depois copie o resultado. Para salvar no `nano`: `Ctrl + O`, `Enter`, `Ctrl + X`.
+As variáveis de ambiente são necessárias para conectar os serviços externos e proteger as credenciais.
 
-### 4.5 Criar o site (aba Web)
+No painel do Render:
 
-1. Vá na aba **Web** e clique em **Add a new web app**. Clique em **Next**.
-2. Escolha **Manual configuration** (⚠️ **não** escolha "Flask"). Escolha a **mesma versão do Python** do passo 4.3. Clique em **Next**.
-3. Na página do site, role até a seção **Virtualenv** e digite:
-   ```
-   /home/SEU_USUARIO/.virtualenvs/sincro-venv
-   ```
-4. Na seção **Code**, preencha:
-   - **Source code:** `/home/SEU_USUARIO/sincro`
-   - **Working directory:** `/home/SEU_USUARIO/sincro`
-5. Ainda em **Code**, clique no link do **WSGI configuration file**. **Apague todo o conteúdo** e cole:
-   ```python
-   import sys
+1. Abra o serviço do Sincro.
+2. Entre em **Environment**.
+3. Adicione as variáveis necessárias.
+4. Salve as configurações.
 
-   path = "/home/SEU_USUARIO/sincro"
-   if path not in sys.path:
-       sys.path.insert(0, path)
+| Nome | Valor |
+|---|---|
+| `SECRET_KEY` | Chave aleatória longa |
+| `DATABASE_URL` | Connection string do Neon |
+| `BREVO_API_KEY` | Chave da API da Brevo |
+| `EMAIL_REMETENTE` | E-mail verificado na Brevo |
+| `EMAIL_NOME` | Nome do remetente |
+| `APP_URL` | `https://sincro-a16p.onrender.com` |
+| `GEMINI_API_KEY` | Chave do Google Gemini |
+| `GEMINI_MODEL` | Modelo preferencial, se configurado |
+| `IA_LIMITE_HORA` | Limite de gerações de IA por hora |
 
-   from wsgi import application
-   ```
-   Troque `SEU_USUARIO` pelo seu usuário. Clique em **Save**.
-6. Volte para a aba **Web** e clique no botão verde **Reload**.
+### Cuidados com as variáveis
 
-### 4.6 Conferir
+- `DATABASE_URL` deve receber o endereço do Neon.
+- `APP_URL` deve receber o endereço público do Sincro.
+- `BREVO_API_KEY` deve receber a chave criada na Brevo.
+- `EMAIL_REMETENTE` precisa corresponder ao endereço verificado.
+- `SECRET_KEY` deve ser uma chave aleatória e permanecer estável entre as publicações.
+- As credenciais reais nunca devem ser colocadas no código público.
 
-Abra `https://SEU_USUARIO.pythonanywhere.com/api/saude` no navegador.
+## 7. Como funciona a recuperação por e-mail
 
-**Deu certo se:** aparece `{"ia_configurada": true, "status": "ok"}`. Em seguida abra `https://SEU_USUARIO.pythonanywhere.com` e o site deve carregar.
+Quando o usuário solicita a recuperação de senha:
 
-**Se aparecer erro:** na aba **Web**, abra o **Error log** (link na seção "Log files"). A última mensagem do arquivo diz o problema. Veja a [seção 6](#6-se-algo-der-errado).
+1. O site envia o e-mail informado para o back-end.
+2. O back-end gera um token de recuperação.
+3. O token é armazenado de forma protegida no Neon.
+4. O sistema cria um link utilizando `APP_URL`.
+5. A Brevo envia a mensagem ao usuário.
+6. O usuário abre o link recebido.
+7. O sistema valida o token e permite cadastrar uma nova senha.
 
----
+O link expira em 30 minutos e só pode ser utilizado uma vez.
 
-## 4B. Alternativa: hospedar no Render (se o PythonAnywhere não funcionar)
+O envio depende da configuração correta da chave da Brevo e do endereço remetente verificado.
 
-O Render hospeda Flask de graça e publica direto do GitHub. **Atenção ao limite:** no plano grátis o disco é **temporário**. O banco de dados (SQLite) é apagado quando o servidor reinicia, quando você publica uma nova versão e quando ele "dorme" (após 15 minutos sem acesso). Ou seja, **contas e rotinas criadas por visitantes somem**. Para a apresentação isso é contornável: o Sincro recria sozinho uma **conta de demonstração** toda vez que o servidor liga (passo 5).
+## 8. Como funciona a recuperação por código
 
-Outros limites do plano grátis: depois de ficar parado, o primeiro acesso leva cerca de **1 minuto** para acordar, e o Render pode reiniciar o serviço a qualquer momento.
+Além da recuperação por e-mail, o Sincro mantém a opção de recuperação por código.
 
-**Pré-requisito:** o projeto já está no GitHub (seção 3).
+O código é disponibilizado durante o cadastro e pode ser utilizado para redefinir a senha.
 
-1. Acesse [render.com](https://render.com) e crie a conta com **Sign up with GitHub**. Autorize o acesso ao repositório `sincro`.
-2. No painel, clique em **New +** e depois em **Web Service**. Escolha o repositório `sincro` e clique em **Connect**.
-3. Preencha:
-   - **Name:** `sincro` (vira o endereço `sincro.onrender.com` ou parecido)
-   - **Language/Runtime:** `Python 3`
-   - **Build Command:** `pip install -r requirements.txt`
-   - **Start Command:** `gunicorn app:app --timeout 120 --workers 1 --threads 4`
-   - **Instance Type:** `Free`
-4. Role até **Environment Variables** e adicione uma por uma:
+O sistema também permite renovar o código pela área da conta, conforme as funcionalidades disponíveis.
 
-   | Nome | Valor |
-   |---|---|
-   | `PYTHON_VERSION` | `3.12.3` |
-   | `SECRET_KEY` | um texto aleatório longo (gere com `python -c "import secrets; print(secrets.token_hex(32))"`) |
-   | `GEMINI_API_KEY` | sua chave `AIza...` |
-   | `DEMO_EMAIL` | `demo@sincro.com` (ou outro e-mail) |
-   | `DEMO_SENHA` | uma senha com 8+ caracteres, com letras e números (ex.: `Demo12345`) |
+As duas opções permanecem disponíveis no projeto.
 
-   O `SECRET_KEY` **é obrigatório aqui**: sem ele, o servidor gera uma chave nova a cada reinício e derruba todos os logins.
-5. Clique em **Create Web Service** e aguarde o build (2 a 3 minutos). O painel mostra os logs; quando aparecer "Live", está no ar.
-6. Abra `https://SEU-SERVICO.onrender.com/api/saude`. Deve aparecer `"status": "ok"` e, se a chave foi lida, `"ia_configurada": true`.
-7. Abra o site e entre com a **conta de demonstração** (`DEMO_EMAIL` e `DEMO_SENHA`). Ela já vem com uma rotina de exemplo. Teste a IA em **Nova com IA > Testar a conexão com a IA**.
+## 9. Como funciona a inteligência artificial
 
-**Dicas para a apresentação**
+O Sincro utiliza o Google Gemini para sugerir rotinas.
 
-- **Acorde o site antes:** abra o endereço uns 5 a 10 minutos antes de apresentar e deixe a aba aberta.
-- **Use a conta de demonstração.** Contas criadas na hora podem sumir se o servidor reiniciar.
-- Se quiser **evitar que ele durma**, um serviço gratuito de monitoramento (como o UptimeRobot) pode acessar `/api/saude` a cada poucos minutos. Isso consome suas horas gratuitas mensais, então use só perto da apresentação.
-- Tenha o plano B: o site rodando no seu notebook (`python app.py`).
+A chave é configurada pela variável `GEMINI_API_KEY`.
 
-**Para atualizar:** faça `git push` e o Render publica sozinho. Lembre que cada publicação apaga o banco (a conta demo é recriada).
+Quando o usuário solicita uma rotina com IA:
 
-**Se der erro:** abra a aba **Logs** do serviço. Se o build falhar, confira o **Build Command**; se o site não abrir, confira o **Start Command** e se `SECRET_KEY` e `PYTHON_VERSION` foram salvos.
+1. O sistema recebe as informações fornecidas.
+2. O back-end prepara a solicitação.
+3. O Gemini gera uma proposta.
+4. O sistema valida os horários e as atividades.
+5. A rotina é salva se estiver válida.
 
----
+Se a IA estiver indisponível, o sistema pode gerar uma rotina pelo modo automático, utilizando as regras internas do projeto.
 
-## 5. Testar tudo online e checklist final
+## 10. Como atualizar o site
 
-Faça este roteiro **no site online** (preferencialmente também pelo celular):
+O projeto utiliza o GitHub para armazenar o código e o Render para publicar as atualizações.
 
-- [ ] Criar uma conta nova e **anotar o código de recuperação**
-- [ ] Sair e entrar de novo com e-mail e senha
-- [ ] Testar um login com senha errada (deve avisar, sem travar)
-- [ ] Em **Nova manual**, escolher um modelo pronto e salvar
-- [ ] Abrir a rotina, clicar em **Editar**, mudar algo e salvar
-- [ ] Em **Nova com IA**, clicar em **Testar a conexão com a IA** (deve dar ✅)
-- [ ] Gerar uma rotina com IA (sem o selo "Modo automático")
-- [ ] **Esqueci minha senha**: redefinir usando o código
-- [ ] Imprimir uma rotina e apagar uma rotina
-- [ ] Abrir o site no celular
+O processo é:
 
-### Antes da apresentação
+1. Realizar as alterações nos arquivos do projeto.
+2. Enviar as alterações para o repositório GitHub.
+3. Aguardar o Render iniciar uma nova publicação.
+4. Conferir os eventos e os logs do serviço.
+5. Acessar o site e verificar se a atualização foi concluída.
 
-- [ ] **Crie uma conta de demonstração** e anote e-mail, senha e código de recuperação em um papel
-- [ ] Deixe algumas rotinas já criadas nessa conta (assim o painel não aparece vazio)
-- [ ] Renove o site na aba Web do PythonAnywhere (ver 4)
-- [ ] Teste a IA **uma vez** no dia anterior e depois poupe a cota
-- [ ] **Plano B de apresentação:** deixe o site rodando também no seu notebook (`python app.py`, endereço `127.0.0.1:5000`), caso a internet do local falhe
-- [ ] Confira que o `.env` e a chave **não** aparecem no GitHub nem em prints
+Quando o deploy automático está habilitado, o Render inicia a publicação após receber um novo commit na branch conectada.
 
----
+O banco de dados do Neon permanece separado dos arquivos da aplicação.
 
-## 6. Se algo der errado
+## 11. Verificar se os serviços estão funcionando
 
-| Sintoma | Causa provável | Solução |
-|---|---|---|
-| `{"ia_configurada": false}` online | `.env` ausente ou sem a chave no servidor | Edite o `.env` na pasta `sincro` do PythonAnywhere e clique em **Reload** |
-| "Something went wrong" / erro 500 | Erro no código ou instalação | Aba Web, **Error log**: leia a última mensagem |
-| `ModuleNotFoundError` no log | Ambiente virtual errado ou dependências não instaladas | Confira o caminho do **Virtualenv** na aba Web e rode `pip install -r requirements.txt` dentro dele |
-| Página em branco ou "Not Found" | Caminho do **Source code**/WSGI errado | Confira `SEU_USUARIO` no caminho e no arquivo WSGI |
-| IA sempre no modo automático online | Chave ausente/inválida ou cota esgotada | Use **Testar a conexão com a IA** e siga a mensagem |
-| "Não foi possível conectar ao Google" online | Bloqueio de rede do plano grátis | Confirme que usa o PythonAnywhere (ele libera `.googleapis.com`); se ainda assim bloquear, é possível pedir liberação ao suporte ou usar uma conta paga |
-| Mudei o código e nada mudou | Faltou recarregar | Aba Web, botão **Reload** |
-| Login some ao recarregar a página | Navegador bloqueando armazenamento (aba anônima) | Use uma janela normal |
-| Mensagem de 429 / "muitas tentativas" | Limite de segurança (5 erros) | Aguarde 5 minutos |
+### Render
 
-**Se a chave da IA vazou** (apareceu em print, no GitHub ou em mensagem): entre no AI Studio, **apague** essa chave, crie outra e atualize o `.env` (no computador e no servidor).
+No painel do Render, confira:
 
----
+- Se o serviço está com status **Live**.
+- Se a última publicação foi concluída.
+- Se existem erros nos logs.
+- Se as variáveis de ambiente estão configuradas.
 
-## 7. Como atualizar o site depois
+### Neon
 
-1. No computador, altere o código e teste (`python app.py`).
-2. Envie para o GitHub:
-   ```
-   git add .
-   git commit -m "Descreva a mudança"
-   git push
-   ```
-3. No console Bash do PythonAnywhere:
-   ```
-   cd ~/sincro
-   git pull
-   ```
-   Se você adicionou dependências novas: `workon sincro-venv` e `pip install -r requirements.txt`.
-4. Na aba **Web**, clique em **Reload**.
+No painel do Neon, confira:
 
-O banco de dados (`sincro.db`) **não** é enviado ao GitHub e fica só no servidor, então as contas e rotinas existentes são preservadas nas atualizações. Para fazer uma cópia de segurança, baixe o arquivo `sincro.db` pela aba **Files** do PythonAnywhere.
+- Se o projeto PostgreSQL está ativo.
+- Se a conexão está disponível.
+- Se a connection string utilizada no Render está correta.
+
+### Brevo
+
+Na conta da Brevo, confira:
+
+- Se a chave da API está válida.
+- Se o remetente está verificado.
+- Se as solicitações de envio estão sendo processadas.
+
+### Google Gemini
+
+A funcionalidade de diagnóstico da IA no próprio Sincro pode ser utilizada para verificar a conexão e identificar problemas de configuração.
+
+## 12. Problemas comuns
+
+| Problema | O que verificar |
+|---|---|
+| O site não abre | Status do serviço e logs do Render |
+| O site apresenta erro interno | Logs da aplicação e variáveis de ambiente |
+| O login não funciona | Conexão com Neon e configuração de `SECRET_KEY` |
+| As rotinas não são salvas | Conexão com PostgreSQL e erros da API |
+| O e-mail de recuperação não chega | Chave da Brevo e remetente verificado |
+| O link de recuperação está incorreto | Valor de `APP_URL` |
+| A IA não gera uma rotina | Chave, disponibilidade e limite do Gemini |
+| A atualização não aparece | Status do deploy e branch conectada |
+| O site demora para abrir | Verifique o estado do serviço no Render e os registros de inicialização |
+
+## 13. Checklist de configuração
+
+- [ ] Repositório do Sincro conectado ao Render.
+- [ ] Serviço do Render configurado.
+- [ ] Build Command configurado.
+- [ ] Start Command configurado.
+- [ ] Projeto PostgreSQL criado no Neon.
+- [ ] `DATABASE_URL` configurada.
+- [ ] Conta Brevo configurada.
+- [ ] Remetente verificado na Brevo.
+- [ ] `BREVO_API_KEY` configurada.
+- [ ] `EMAIL_REMETENTE` configurada.
+- [ ] `APP_URL` configurada.
+- [ ] `SECRET_KEY` configurada.
+- [ ] Chave do Gemini configurada, caso a IA seja utilizada.
+- [ ] Site publicado e acessível pelo endereço público.
+- [ ] Cadastro e login testados.
+- [ ] Criação e salvamento de rotinas testados.
+- [ ] Recuperação por código testada.
+- [ ] Recuperação por e-mail testada.
+- [ ] Funcionalidade de IA testada.
+
+## 14. Endereço oficial
+
+O Sincro pode ser acessado diretamente pelo seguinte endereço:
+
+https://sincro-a16p.onrender.com/
+
+O usuário não precisa realizar nenhuma configuração técnica para utilizar o site. As configurações descritas neste documento são destinadas à manutenção e administração do projeto.
