@@ -1,4 +1,4 @@
-# Sincro
+Sincro
 
 Organize seu dia, ganhe tempo.
 
@@ -6,7 +6,15 @@ O Sincro é um site que ajuda a montar uma rotina diária mais saudável. Eu par
 
 ![Tela da rotina](docs/img/05-rotina.png)
 
-## O que ele faz
+Acesse o Sincro
+
+O site está hospedado na internet e pode ser acessado diretamente pelo navegador, tanto no computador quanto no celular.
+
+Endereço: https://sincro-a16p.onrender.com/
+
+
+
+O que ele faz
 
 Você cria uma conta e monta a rotina de duas formas. Na manual, escolhe as atividades e os horários, ou começa de um modelo pronto e ajusta. Na com IA, escreve como é o seu dia hoje e o que quer melhorar, e uma IA monta uma proposta.
 
@@ -18,68 +26,72 @@ Dá para abrir, editar, imprimir e apagar as rotinas salvas. O site funciona no 
 |---|---|---|
 | ![Início](docs/img/01-inicio.png) | ![Modelos](docs/img/04-rotina-manual-modelos.png) | ![Painel](docs/img/06-painel.png) |
 
-## Como foi feito
+Como foi feito
 
-O back-end é em Python com Flask, e o banco é SQLite, que fica num arquivo só e não precisa instalar nada. O front-end é HTML, CSS e JavaScript puro, servido pelo próprio Flask, então é tudo um projeto só.
+O back-end é em Python com Flask, e o banco de dados é PostgreSQL, hospedado no Neon. O front-end é HTML, CSS e JavaScript puro, servido pelo próprio Flask, então é tudo um projeto só.
 
-O login usa senha com hash e token JWT. A pessoa só vê as próprias rotinas. Depois de 5 senhas erradas, o e-mail fica bloqueado por 5 minutos.
+O site fica hospedado no Render, que executa a aplicação e disponibiliza o Sincro na internet. O Neon armazena os dados dos usuários e suas rotinas. A Brevo é utilizada para enviar os e-mails de recuperação de senha.
 
-Como não tem envio de e-mail, a recuperação de senha funciona com um código. Ele aparece uma única vez no cadastro, e a pessoa usa esse código na tela "Esqueci minha senha". Quem perder a senha e o código não consegue recuperar a conta, e essa é uma limitação que eu conheço.
+O login usa senha com hash e token JWT. Cada pessoa só consegue acessar as próprias rotinas. O sistema também possui proteção contra tentativas repetidas de login.
+
+A recuperação de senha funciona de duas formas: por código e por e-mail. Na recuperação por e-mail, o Sincro utiliza a Brevo para enviar um link de redefinição. Esse link tem validade de 30 minutos e só pode ser utilizado uma vez.
 
 A IA é o Google Gemini, no plano gratuito. O site manda o perfil, a rotina atual e as regras de saúde, e pede a resposta em JSON. Antes de salvar, eu valido tudo: atividades permitidas, horários no formato certo e um mínimo de itens. Se a IA falhar por qualquer motivo (sem chave, sem internet, cota esgotada), o site monta a rotina por regras e avisa na tela que usou o modo automático. Assim ele não quebra por causa da IA.
 
-As regras de saúde estão no arquivo `routine_rules.py`. O sono segue faixas por idade (por exemplo, 7 a 9 horas para adultos) e a meta de água é de cerca de 35 ml por kg. São orientações gerais e não substituem um profissional de saúde.
+As regras de saúde estão no arquivo routine_rules.py. O sono segue faixas por idade e a meta de água utiliza uma referência aproximada por peso. São orientações gerais e não substituem um profissional de saúde.
 
-## Como rodar
+Hospedagem e serviços
 
-Precisa do Python 3.10 ou mais novo. No Windows:
+O Sincro utiliza três serviços principais:
 
-```
-git clone https://github.com/SEU_USUARIO/sincro.git
-cd sincro
-python -m venv venv
-venv\Scripts\activate
-pip install -r requirements.txt
-copy .env.example .env
-python app.py
-```
+Render: hospeda a aplicação e mantém o site disponível pelo endereço público.
 
-Depois abra http://127.0.0.1:5000. Tem que ser por esse endereço, porque abrir o `index.html` direto não funciona (o site depende da API). No Linux ou Mac, troque `venv\Scripts\activate` por `source venv/bin/activate` e `copy` por `cp`.
+Neon: fornece o banco de dados PostgreSQL utilizado para guardar as informações dos usuários e suas rotinas.
 
-### Ligando a IA
+Brevo: realiza o envio dos e-mails com links de recuperação de senha.
 
-Crie uma chave gratuita em aistudio.google.com e cole no `.env`, na linha `GEMINI_API_KEY=`. Reinicie o servidor e, na tela "Nova com IA", use o link "Testar a conexão com a IA", que diz se está funcionando ou o que deu errado. Sem a chave o site funciona normal, só que a rotina "com IA" sai no modo automático.
+O código-fonte fica no GitHub. Quando uma atualização é enviada para a branch conectada ao Render, uma nova publicação pode ser iniciada automaticamente.
 
-O `.env` não deve ir para o GitHub. Ele já está no `.gitignore`.
+Inteligência artificial
 
-## Testes
+A integração com inteligência artificial utiliza o Google Gemini. A chave de acesso é configurada no ambiente do servidor e não fica exposta no navegador.
 
-```
-python test_api.py
-```
+Se a IA estiver indisponível, o Sincro utiliza um modo automático baseado nas regras do próprio sistema. Dessa forma, a criação de rotinas continua disponível mesmo quando a IA não consegue responder.
 
-São mais de 50 verificações num banco temporário: cadastro, login, bloqueio, recuperação de senha, rotinas, modelos, edição, limite de uso da IA e a integração com o Gemini. Nessa parte as respostas do Gemini são simuladas, então o teste roda sem internet e sem chave.
+O plano gratuito do Gemini possui limites de utilização. Para controlar o consumo, o projeto utiliza um limite de gerações por usuário por hora.
 
-## Arquivos
+Recuperação de senha
 
-```
+O usuário pode recuperar o acesso à conta de duas maneiras:
+
+Por código: utilizando o código de recuperação disponibilizado pelo sistema.
+
+Por e-mail: solicitando um link de redefinição enviado ao endereço cadastrado.
+
+O envio dos links é realizado pela Brevo. Os tokens de recuperação são armazenados de forma protegida e possuem validade de 30 minutos.
+
+Arquivos
+
 app.py             rotas da API, login e validações
-ai_service.py      conversa com o Gemini
-routine_rules.py   regras de saúde, modelos prontos e modo automático
-database.py        conexão com o SQLite
-schema.sql         tabelas
-wsgi.py, Procfile  para hospedar
-test_api.py        testes
-static/            o site (html, css, js, imagens)
+ai_service.py      integração com o Gemini
+routine_rules.py   regras de saúde, modelos e modo automático
+database.py        conexão com o banco de dados
+schema_pg.sql      estrutura do banco PostgreSQL
+email_service.py   envio de e-mails pela Brevo
+requirements.txt   dependências do projeto
+Procfile           configuração de inicialização
+test_api.py        testes da API
+static/            site (HTML, CSS, JavaScript e imagens)
 docs/              documentação mais detalhada
-```
 
-A documentação completa (banco, rotas da API, segurança) está em [docs/DOCUMENTACAO.md](docs/DOCUMENTACAO.md), e o passo a passo de GitHub e hospedagem em [docs/GUIA-PASSO-A-PASSO.md](docs/GUIA-PASSO-A-PASSO.md).
+A documentação completa, com informações sobre banco de dados, rotas da API, segurança e funcionamento dos serviços, está em docs/DOCUMENTACAO.md.
 
-## Privacidade e limitações
+O guia de configuração da hospedagem, do banco de dados e do envio de e-mails está em docs/GUIA-PASSO-A-PASSO.md.
 
-O texto que a pessoa escreve na tela da IA é enviado ao Google. No plano gratuito do Gemini, o Google pode usar esse conteúdo para melhorar seus produtos, por isso o site avisa para não colocar dados sensíveis.
+Privacidade e limitações
 
-O plano gratuito do Gemini tem limites de uso baixos. Para não gastar a cota, cada usuário pode gerar 10 rotinas com IA por hora.
+O texto que a pessoa escreve na tela da IA é enviado ao Google. No plano gratuito do Gemini, o Google pode utilizar esse conteúdo para melhorar seus produtos. Por isso, o site orienta a não inserir dados sensíveis.
 
-O SQLite atende bem um site pequeno. Para muitos acessos ao mesmo tempo, o ideal seria trocar por PostgreSQL.
+O funcionamento da inteligência artificial depende da disponibilidade e dos limites do serviço do Google Gemini. Quando a IA não consegue gerar uma rotina, o sistema utiliza o modo automático.
+
+O Sincro utiliza serviços separados para hospedagem, armazenamento e envio de e-mails. Isso permite manter o site publicado no Render, os dados armazenados no Neon e a recuperação de senha integrada à Brevo.
