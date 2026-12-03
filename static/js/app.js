@@ -142,45 +142,152 @@ function telaInicio() {
   const el = $("#palavra"); if (!matchMedia("(prefers-reduced-motion: reduce)").matches) window.__rot = setInterval(() => { if (++trocas > 5) return clearInterval(window.__rot); el.classList.add("troca"); setTimeout(() => { k = (k + 1) % palavras.length; el.textContent = palavras[k]; el.classList.remove("troca"); }, 350); }, 2600);
 }
 
+
 function telaAuth(modo) {
   const cad = modo === "cadastro";
+
   app.innerHTML = `<div class="auth"><div class="lado" role="img" aria-label="Logo do Sincro"><div class="brilho"></div></div>
   <div class="form"><div>
     <h1>${cad ? "Crie sua conta" : "Bem-vindo de volta"}</h1>
     <p class="sub" style="color:var(--mut)">${cad ? "Leva menos de um minuto." : "Entre para ver suas rotinas."}</p>
-    <form id="f" novalidate><div id="msg" class="alerta" role="alert" hidden></div>
-      ${cad ? `<div class="lin2"><div class="campo"><label for="nome">Nome</label><input id="nome" autocomplete="given-name" maxlength="50" required></div>
-        <div class="campo"><label for="sobrenome">Sobrenome</label><input id="sobrenome" autocomplete="family-name" maxlength="50" required></div></div>
-        <div class="campo"><label for="idade">Idade</label><input id="idade" type="number" min="10" max="120" step="1" inputmode="numeric" required></div>` : ""}
-      <div class="campo"><label for="email">E-mail</label><input id="email" type="email" autocomplete="email" maxlength="120" required></div>
+
+    <form id="f" novalidate>
+      <div id="msg" class="alerta" role="alert" hidden></div>
+
+      ${cad ? `
+        <div class="lin2">
+          <div class="campo">
+            <label for="nome">Nome</label>
+            <input id="nome" autocomplete="given-name" maxlength="50" required>
+          </div>
+
+          <div class="campo">
+            <label for="sobrenome">Sobrenome</label>
+            <input id="sobrenome" autocomplete="family-name" maxlength="50" required>
+          </div>
+        </div>
+
+        <div class="campo">
+          <label for="data_nascimento">Data de nascimento</label>
+          <input id="data_nascimento" name="data_nascimento" type="date" required>
+        </div>
+      ` : ""}
+
+      <div class="campo">
+        <label for="email">E-mail</label>
+        <input id="email" type="email" autocomplete="email" maxlength="120" required>
+      </div>
+
       ${senhaBox("senha", "Senha", cad ? "new-password" : "current-password", cad)}
       ${cad ? senhaBox("conf", "Confirmar senha", "new-password") : ""}
-      <button class="btn bloco" id="enviar">${cad ? "Criar conta" : "Entrar"}</button>
+
+      <button class="btn bloco" id="enviar">
+        ${cad ? "Criar conta" : "Entrar"}
+      </button>
+
       ${cad ? "" : '<p class="esq"><a href="#/recuperar">Esqueci minha senha</a></p>'}
     </form>
-    <p style="margin-top:1.2rem">${cad ? 'Já tem conta? <a href="#/login">Entrar</a>' : 'Novo por aqui? <a href="#/cadastro">Criar conta</a>'}</p>
+
+    <p style="margin-top:1.2rem">
+      ${cad
+        ? 'Já tem conta? <a href="#/login">Entrar</a>'
+        : 'Novo por aqui? <a href="#/cadastro">Criar conta</a>'}
+    </p>
   </div></div></div>`;
+
   ligarSenhas();
+
+  // Define a data máxima como hoje
+  if (cad) {
+    $("#data_nascimento").max = new Date().toISOString().split("T")[0];
+  }
+
   $("#f").onsubmit = async e => {
-    e.preventDefault(); alerta("");
-    const v = id => ($("#" + id)?.value ?? "");
+    e.preventDefault();
+    alerta("");
+
+    const v = id => $("#" + id)?.value ?? "";
+
     if (cad) {
-      if (!reNome.test(v("nome").trim()) || !reNome.test(v("sobrenome").trim())) return alerta("Informe nome e sobrenome válidos (apenas letras).");
-      const idade = Number(v("idade")); if (!Number.isInteger(idade) || idade < 10 || idade > 120) return alerta("Informe uma idade entre 10 e 120 anos.");
+      if (!reNome.test(v("nome").trim()) ||
+          !reNome.test(v("sobrenome").trim())) {
+        return alerta("Informe nome e sobrenome válidos (apenas letras).");
+      }
+
+      const nascimento = v("data_nascimento");
+
+      if (!nascimento) {
+        return alerta("Informe sua data de nascimento.");
+      }
+
+      const data = new Date(nascimento + "T00:00:00");
+      const hoje = new Date();
+
+      if (Number.isNaN(data.getTime()) || data > hoje) {
+        return alerta("Informe uma data de nascimento válida.");
+      }
     }
-    if (!$("#email").checkValidity() || !v("email").trim()) return alerta("Informe um e-mail válido.");
-    if (cad) { const se = senhaErro(v("senha")); if (se) return alerta(se); if (v("senha") !== v("conf")) return alerta("As senhas não coincidem."); }
-    else if (!v("senha")) return alerta("Informe a sua senha.");
-    const b = $("#enviar"); b.disabled = true; b.classList.add("carrega");
+
+    if (!$("#email").checkValidity() || !v("email").trim()) {
+      return alerta("Informe um e-mail válido.");
+    }
+
+    if (cad) {
+      const se = senhaErro(v("senha"));
+
+      if (se) return alerta(se);
+
+      if (v("senha") !== v("conf")) {
+        return alerta("As senhas não coincidem.");
+      }
+    } else if (!v("senha")) {
+      return alerta("Informe a sua senha.");
+    }
+
+    const b = $("#enviar");
+    b.disabled = true;
+    b.classList.add("carrega");
+
     try {
       usuario = cad
-        ? await Sincro.cadastrar({ nome: v("nome").trim(), sobrenome: v("sobrenome").trim(), idade: Number(v("idade")), email: v("email").trim(), senha: v("senha"), confirmar_senha: v("conf") })
-        : await Sincro.entrar(v("email").trim(), v("senha"));
-      if (cad) { const cod = usuario.codigo_recuperacao; delete usuario.codigo_recuperacao; renderTopo(); mostrarCodigo(cod, "Conta criada! 🎉", () => { toast("Bem-vindo ao Sincro."); ir("#/painel"); }); return; }
-      toast(`Bem-vindo, ${usuario.nome}!`); ir("#/painel");
-    } catch (err) { alerta(err.message); b.disabled = false; b.classList.remove("carrega"); }
+        ? await Sincro.cadastrar({
+            nome: v("nome").trim(),
+            sobrenome: v("sobrenome").trim(),
+            data_nascimento: v("data_nascimento"),
+            email: v("email").trim(),
+            senha: v("senha"),
+            confirmar_senha: v("conf")
+          })
+        : await Sincro.entrar(
+            v("email").trim(),
+            v("senha")
+          );
+
+      if (cad) {
+        const cod = usuario.codigo_recuperacao;
+        delete usuario.codigo_recuperacao;
+
+        renderTopo();
+
+        mostrarCodigo(cod, "Conta criada! 🎉", () => {
+          toast("Bem-vindo ao Sincro.");
+          ir("#/painel");
+        });
+
+        return;
+      }
+
+      toast(`Bem-vindo, ${usuario.nome}!`);
+      ir("#/painel");
+
+    } catch (err) {
+      alerta(err.message);
+      b.disabled = false;
+      b.classList.remove("carrega");
+    }
   };
 }
+
 
 function telaRecuperar() {
   app.innerHTML = `<div class="auth"><div class="lado" role="img" aria-label="Logo do Sincro"><div class="brilho"></div></div>
