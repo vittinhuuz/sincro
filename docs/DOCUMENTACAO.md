@@ -1,310 +1,379 @@
 # Documentação técnica do Sincro
 
-Este documento descreve o que o sistema faz, como foi construído e como cada parte funciona. Tudo aqui corresponde ao código que está no repositório.
+Este documento apresenta o funcionamento do Sincro, sua arquitetura, tecnologias utilizadas, banco de dados, integrações e recursos de segurança.
+
+O Sincro é uma aplicação web publicada na internet. O acesso dos usuários é feito diretamente pelo endereço público:
+
+https://sincro-a16p.onrender.com/
+
+Não é necessário instalar ou executar o projeto no computador para utilizar o site.
 
 ## Sumário
 
-1. [Visão geral](#1-visão-geral)
-2. [Requisitos](#2-requisitos)
-3. [Arquitetura](#3-arquitetura)
-4. [Estrutura de arquivos](#4-estrutura-de-arquivos)
-5. [Banco de dados](#5-banco-de-dados)
-6. [Regras de saúde](#6-regras-de-saúde)
-7. [Inteligência artificial](#7-inteligência-artificial)
-8. [API (referência)](#8-api-referência)
-9. [Front-end](#9-front-end)
-10. [Segurança](#10-segurança)
-11. [Configuração (variáveis de ambiente)](#11-configuração-variáveis-de-ambiente)
-12. [Testes](#12-testes)
-13. [Limitações conhecidas e melhorias futuras](#13-limitações-conhecidas-e-melhorias-futuras)
+1. Visão geral
+2. Funcionalidades
+3. Tecnologias utilizadas
+4. Arquitetura do sistema
+5. Estrutura dos arquivos
+6. Banco de dados — Neon
+7. Hospedagem — Render
+8. Envio de e-mails — Brevo
+9. Inteligência artificial — Google Gemini
+10. Recuperação de senha
+11. API e comunicação
+12. Front-end
+13. Segurança
+14. Variáveis de ambiente
+15. Testes e manutenção
+16. Limitações e melhorias futuras
 
 ---
 
 ## 1. Visão geral
 
-**Problema.** Muitas pessoas sentem que o dia "não rende" e, sem perceber, sacrificam sono, alimentação e água para encaixar compromissos ("pobreza de tempo").
+O Sincro foi desenvolvido para ajudar as pessoas a organizar suas atividades diárias e construir uma rotina mais equilibrada.
 
-**Solução.** O Sincro permite montar uma rotina diária e confere essa rotina contra recomendações de saúde, devolvendo avisos claros. A rotina pode ser:
+O problema identificado é que muitas pessoas têm dificuldade para distribuir o tempo entre sono, alimentação, hidratação, trabalho, estudos, exercícios e lazer.
 
-- **manual**: o usuário escolhe as atividades e os horários, ou parte de um modelo pronto;
-- **com IA**: o usuário descreve o dia atual e o que quer melhorar, e a IA propõe uma rotina;
-- **automática (plano B)**: se a IA falhar, o próprio sistema monta uma rotina por regras.
+A solução é permitir que o usuário monte uma rotina e receba avisos quando algum horário ou atividade não estiver de acordo com as recomendações utilizadas pelo sistema.
 
-**Público.** Qualquer pessoa de 10 a 120 anos (as recomendações de sono mudam por faixa etária).
+O projeto está disponível pela internet e pode ser acessado em computadores e celulares.
 
-## 2. Requisitos
+**Endereço público:** https://sincro-a16p.onrender.com/
 
-| Item | Detalhe |
+## 2. Funcionalidades
+
+O sistema oferece:
+
+- Cadastro de usuários.
+- Login e autenticação.
+- Criação manual de rotinas.
+- Modelos prontos de rotina.
+- Criação de rotinas com inteligência artificial.
+- Geração automática de rotina quando a IA não está disponível.
+- Análise de horários e recomendações.
+- Visualização, edição e exclusão de rotinas.
+- Recuperação de senha por código.
+- Recuperação de senha por e-mail.
+- Gerenciamento da conta do usuário.
+
+## 3. Tecnologias utilizadas
+
+| Tecnologia | Utilização |
 |---|---|
-| Python | 3.10 ou superior |
-| Dependências | Flask, PyJWT, requests, python-dotenv, gunicorn (ver `requirements.txt`) |
-| Banco | SQLite (já vem com o Python; não precisa instalar) |
-| IA (opcional) | Chave gratuita do Google AI Studio |
-| Navegador | Qualquer navegador atual (Chrome, Edge, Firefox, Safari) |
+| Python | Linguagem do back-end |
+| Flask | Framework responsável pela aplicação e API |
+| HTML | Estrutura das páginas |
+| CSS | Aparência e adaptação para dispositivos |
+| JavaScript | Interações e comunicação com a API |
+| PostgreSQL | Banco de dados |
+| Neon | Hospedagem do banco PostgreSQL |
+| Render | Hospedagem da aplicação web |
+| Brevo | Envio de e-mails |
+| Google Gemini | Inteligência artificial |
+| GitHub | Armazenamento e controle do código |
 
-## 3. Arquitetura
+## 4. Arquitetura do sistema
 
-```
-Navegador (HTML/CSS/JS)  ──HTTP/JSON──▶  Flask (app.py)  ──SQL──▶  SQLite (sincro.db)
-                                              │
-                                              └──HTTPS──▶  Google Gemini (ai_service.py)
-```
+O Sincro utiliza serviços separados para executar suas principais funções.
 
-- O **Flask** serve o front-end (pasta `static/`) e a API (rotas `/api/...`) no mesmo endereço. Por isso não há problema de CORS e o front usa caminhos relativos.
-- O front é uma **página única** (SPA): `index.html` carrega `app.js`, que troca as telas pela parte do endereço depois do `#` (por exemplo `#/painel`).
-- A comunicação é sempre em **JSON**. Erros voltam como `{"erro": "mensagem em português"}`.
-- A autenticação usa um **token JWT** guardado no navegador (`localStorage`) e enviado no cabeçalho `Authorization: Bearer <token>`.
-
-### Fluxo da "rotina com IA"
-
-1. O front envia a descrição do usuário para `POST /api/rotinas/ia`.
-2. O back-end valida os campos e confere o limite de uso da IA do usuário.
-3. `ai_service.gerar_com_ia` monta o prompt (perfil, rotina atual, objetivos, regras de saúde) e chama o Gemini, tentando até 3 modelos em sequência.
-4. A resposta (JSON) é **validada**: atividades permitidas, horários `HH:MM`, mínimo de 5 itens.
-5. Se tudo der certo, a rotina é salva com `origem = "ia"`.
-6. Se qualquer etapa falhar, `routine_rules.gerar_rotina_basica` monta a rotina por regras e ela é salva com `origem = "ia_fallback"`. O motivo da falha é devolvido em `motivo_fallback` e exibido ao usuário.
-
-## 4. Estrutura de arquivos
-
-| Arquivo | Função |
-|---|---|
-| `app.py` | Aplicação Flask: rotas, autenticação, validações, limites de tentativa |
-| `ai_service.py` | Prompt, chamada ao Gemini, validação da resposta, diagnóstico |
-| `routine_rules.py` | Recomendações de saúde, análise de rotina, modelos prontos, rotina automática |
-| `database.py` | Conexão SQLite e criação/migração das tabelas |
-| `schema.sql` | Definição das tabelas |
-| `wsgi.py` | Ponto de entrada para servidores de produção |
-| `Procfile` | Comando de execução com gunicorn |
-| `test_api.py` | Testes automáticos |
-| `static/index.html` | Casca da página única |
-| `static/js/app.js` | Telas, rotas do front, animações |
-| `static/js/sincro-api.js` | Cliente da API (funções `Sincro.*`) |
-| `static/css/style.css` | Estilos e animações |
-| `static/img/` | Logos e imagens |
-
-## 5. Banco de dados
-
-SQLite, com chaves estrangeiras ativadas (`PRAGMA foreign_keys = ON`).
-
-```
-usuarios (1) ───< rotinas (1) ───< itens_rotina
+```text
+             USUÁRIO
+                |
+                v
+       SITE PUBLICADO NO RENDER
+                |
+                v
+          APLICAÇÃO FLASK
+           /     |      \
+          /      |       \
+         v       v        v
+      NEON     BREVO    GEMINI
+    PostgreSQL  E-mail     IA
 ```
 
-### `usuarios`
+### Funcionamento
 
-| Coluna | Tipo | Observação |
-|---|---|---|
-| `id` | INTEGER PK | autoincremento |
-| `nome`, `sobrenome` | TEXT | 2 a 50 letras |
-| `idade` | INTEGER | de 10 a 120 (`CHECK`) |
-| `email` | TEXT UNIQUE | guardado em minúsculas |
-| `senha_hash` | TEXT | hash da senha (nunca a senha) |
-| `token_versao` | INTEGER | sobe ao trocar/redefinir a senha e invalida tokens antigos |
-| `codigo_recuperacao_hash` | TEXT | hash do código de recuperação |
-| `criado_em` | TEXT | data/hora do cadastro |
+1. O usuário acessa o endereço público do Sincro.
+2. O Render disponibiliza a aplicação Flask.
+3. O Flask recebe as solicitações feitas pelo site.
+4. O Neon armazena os dados dos usuários e suas rotinas.
+5. A Brevo realiza o envio dos e-mails de recuperação de senha.
+6. O Google Gemini é utilizado para gerar sugestões de rotinas.
 
-### `rotinas`
+O código-fonte fica armazenado no GitHub. O Render utiliza o repositório conectado para receber e publicar atualizações.
 
-| Coluna | Tipo | Observação |
-|---|---|---|
-| `id` | INTEGER PK | |
-| `usuario_id` | INTEGER FK | `ON DELETE CASCADE` |
-| `titulo` | TEXT | até 80 caracteres |
-| `origem` | TEXT | `manual`, `ia` ou `ia_fallback` |
-| `resumo` | TEXT | explicação das melhorias (rotinas de IA/automáticas) |
-| `criado_em` | TEXT | |
+## 5. Estrutura dos arquivos
 
-### `itens_rotina`
-
-| Coluna | Tipo | Observação |
-|---|---|---|
-| `id` | INTEGER PK | |
-| `rotina_id` | INTEGER FK | `ON DELETE CASCADE` |
-| `atividade` | TEXT | `sono`, `alimentacao`, `hidratacao`, `musculacao`, `trabalho`, `estudo`, `lazer`, `outro` |
-| `inicio`, `fim` | TEXT | formato `HH:MM`; se `fim` for menor que `inicio`, passa da meia-noite |
-| `descricao` | TEXT | até 200 caracteres |
-
-### `tentativas_login`
-
-Tabela auxiliar de controle de abuso: guarda `chave` e `quando` (timestamp). Usada para:
-
-- bloqueio de login (`email|ip`);
-- bloqueio da recuperação de senha (`rec|email|ip`);
-- limite de uso da IA por usuário (`ia|id`).
-
-Excluir uma conta apaga também as rotinas e os itens (cascata).
-
-## 6. Regras de saúde
-
-Implementadas em `routine_rules.py`.
-
-**Sono recomendado por idade** (referência: National Sleep Foundation):
-
-| Idade | Horas por noite |
+| Arquivo ou pasta | Função |
 |---|---|
-| 10 a 13 anos | 9 a 11 |
-| 14 a 17 anos | 8 a 10 |
-| 18 a 64 anos | 7 a 9 |
-| 65 anos ou mais | 7 a 8 |
+| `app.py` | Aplicação Flask, rotas, autenticação e validações |
+| `database.py` | Conexão e operações com o banco de dados |
+| `schema_pg.sql` | Estrutura das tabelas PostgreSQL |
+| `email_service.py` | Integração de envio de e-mails pela Brevo |
+| `ai_service.py` | Integração com o Google Gemini |
+| `routine_rules.py` | Regras, recomendações e modelos de rotinas |
+| `requirements.txt` | Bibliotecas necessárias para a aplicação |
+| `Procfile` | Configuração de inicialização |
+| `test_api.py` | Testes da API |
+| `static/index.html` | Página principal |
+| `static/js/app.js` | Telas, navegação e interações |
+| `static/js/sincro-api.js` | Comunicação entre o front-end e a API |
+| `static/css/style.css` | Estilos do site |
+| `static/img/` | Imagens e logotipos |
+| `docs/` | Documentação do projeto |
 
-**Água:** cerca de **35 ml por kg** de peso. Sem peso informado, usa-se 2 litros como referência.
+## 6. Banco de dados — Neon
 
-**Avisos gerados ao analisar uma rotina:**
+O Neon fornece o banco de dados PostgreSQL utilizado pelo Sincro.
 
-| Situação | Aviso |
+Ele é responsável por armazenar as informações necessárias ao funcionamento do sistema, como:
+
+- Dados dos usuários.
+- Informações de autenticação.
+- Rotinas cadastradas.
+- Atividades e horários.
+- Informações relacionadas à recuperação de senha.
+
+A conexão é feita pelo back-end por meio da variável de ambiente `DATABASE_URL`.
+
+A aplicação não depende de um arquivo de banco de dados armazenado junto aos arquivos do site. Os dados ficam no serviço PostgreSQL do Neon.
+
+Isso permite que uma nova publicação do site no Render não dependa dos arquivos temporários da hospedagem para manter as informações do banco.
+
+## 7. Hospedagem — Render
+
+O Render é responsável por hospedar e executar a aplicação Flask.
+
+O endereço público do projeto é:
+
+https://sincro-a16p.onrender.com/
+
+A aplicação é conectada ao repositório do GitHub. Quando uma atualização é enviada para a branch configurada, o Render pode iniciar automaticamente um novo processo de publicação.
+
+### Configuração de publicação
+
+**Build Command:**
+
+```bash
+pip install -r requirements.txt
+```
+
+**Start Command:**
+
+```bash
+gunicorn app:app
+```
+
+As variáveis de ambiente são configuradas no painel do Render, na seção **Environment**.
+
+O Render executa a aplicação, enquanto o Neon mantém o banco de dados separado.
+
+### Atualizações
+
+O processo de atualização é:
+
+1. Alterar os arquivos do projeto.
+2. Enviar as alterações para o GitHub.
+3. Aguardar o Render iniciar a publicação.
+4. Conferir os logs e o status do serviço.
+5. Acessar o site para verificar o funcionamento.
+
+Uma publicação concluída não substitui os dados armazenados no Neon.
+
+## 8. Envio de e-mails — Brevo
+
+A Brevo é utilizada para enviar mensagens de recuperação de senha.
+
+A integração está organizada no arquivo `email_service.py`.
+
+O back-end utiliza a API da Brevo para solicitar o envio de mensagens ao endereço informado pelo usuário.
+
+### Configurações necessárias
+
+| Variável | Função |
 |---|---|
-| Duas atividades no mesmo horário | Conflito de horário (hidratação é ignorada; comer durante trabalho/estudo é permitido) |
-| Sem sono definido | Pede para definir o horário de sono |
-| Sono abaixo da faixa | Avisa que dorme pouco para a idade |
-| Sono muito acima da faixa (mais de 1 h além do máximo) | Avisa que reserva tempo demais para dormir |
-| Menos de 3 refeições | Pede ao menos 3 refeições principais |
-| Mais de 6 h entre refeições | Aponta o intervalo |
-| Última refeição a menos de 1h30 do sono | Avisa para evitar comer tão perto de dormir |
-| Menos de 5 lembretes de água | Pede mais lembretes (com a meta em litros) |
-| Treino terminando menos de 1 h antes de dormir | Avisa que pode atrapalhar o sono |
+| `BREVO_API_KEY` | Chave de acesso à API da Brevo |
+| `EMAIL_REMETENTE` | Endereço de e-mail verificado na Brevo |
+| `EMAIL_NOME` | Nome exibido como remetente |
 
-Se nenhum aviso é gerado, a tela mostra "Rotina equilibrada".
+O endereço remetente precisa estar verificado na conta Brevo.
 
-> As recomendações são orientações gerais e **não substituem** a avaliação de um profissional de saúde.
+A chave da API fica configurada no ambiente do servidor e não deve ser colocada no código do front-end ou publicada no GitHub.
 
-**Modelos prontos:** Dia equilibrado, Foco em treino, Estudante, Trabalho + faculdade à noite e Fim de semana de descanso. Todos foram ajustados para não gerar avisos para as faixas etárias a que se destinam.
+## 9. Inteligência artificial — Google Gemini
 
-## 7. Inteligência artificial
+O Sincro utiliza o Google Gemini para sugerir rotinas a partir das informações fornecidas pelo usuário.
 
-Arquivo: `ai_service.py`. Serviço: **Google Gemini** (plano gratuito), chamado por REST em `generativelanguage.googleapis.com`.
+A integração está no arquivo `ai_service.py`.
 
-**Chave.** Enviada no cabeçalho `x-goog-api-key` (e não na URL), para não aparecer em mensagens de erro ou logs. A chave fica só no `.env` do servidor e nunca vai ao navegador.
+O sistema envia informações necessárias para a geração da rotina e solicita uma resposta estruturada. Antes de salvar os dados, o back-end verifica se a resposta atende às regras esperadas.
 
-**Modelos.** O Sincro tenta, em ordem: o modelo definido em `GEMINI_MODEL` (se houver), `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite` e `gemini-3.1-flash-lite`, com no máximo 3 tentativas por pedido. Se um modelo estiver sem cota (429) ou indisponível (404), tenta o seguinte. Se a **chave** for recusada, para na hora e usa o plano B.
+### Funcionamento
 
-**Resposta em JSON.** O pedido usa `responseMimeType: application/json`. A resposta é limpa (remove cercas de código), interpretada e validada: atividades fora da lista viram `outro`, itens com horário inválido são descartados e é exigido o mínimo de 5 itens válidos.
+1. O usuário informa como é sua rotina atual.
+2. O usuário descreve o que deseja melhorar.
+3. O back-end prepara a solicitação para a IA.
+4. O Gemini retorna uma sugestão.
+5. O sistema valida as atividades e os horários.
+6. A rotina é salva se estiver dentro das regras aceitas.
 
-**Plano B.** Qualquer falha (sem chave, sem internet, cota, resposta inválida) gera a rotina por regras (`gerar_rotina_basica`), marcada como `ia_fallback`. O site exibe o aviso "Gerada pelo modo automático" e o motivo.
+### Modo automático
 
-**Limite de uso.** Cada usuário pode gerar até **10 rotinas com IA por hora** (configurável em `IA_LIMITE_HORA`), para proteger a cota gratuita.
+Se a IA estiver indisponível, sem chave configurada, sem conexão ou com a cota esgotada, o sistema pode utilizar as regras internas para gerar uma rotina alternativa.
 
-**Diagnóstico.** `GET /api/ia/diagnostico` (também disponível como o link "Testar a conexão com a IA" na tela da IA) testa os modelos e explica em português o que está errado: chave ausente ou recusada, sem conexão, modelo indisponível ou cota esgotada.
+Essa função evita que a criação de rotinas dependa exclusivamente da disponibilidade do Gemini.
 
-**Privacidade.** O texto que o usuário digita na tela da IA é enviado ao Google. No plano gratuito, o Google pode usar o conteúdo para melhorar seus produtos. O site avisa o usuário para não incluir dados sensíveis.
+A variável `GEMINI_API_KEY` é configurada no ambiente do servidor.
 
-## 8. API (referência)
+### Limite de utilização
 
-Base: o mesmo endereço do site, caminho `/api`. Corpo e resposta em JSON. Rotas marcadas com 🔒 exigem `Authorization: Bearer <token>`. Erros: `{"erro": "mensagem"}` com o status HTTP adequado (400 dados inválidos, 401 não autenticado, 403 senha incorreta, 404 não encontrado, 409 e-mail já cadastrado, 429 muitas tentativas).
+O projeto possui um limite de gerações por usuário por hora, configurável pela variável `IA_LIMITE_HORA`.
 
-### Autenticação
+### Privacidade
 
-| Método e rota | Corpo | Resposta |
-|---|---|---|
-| `POST /api/auth/cadastro` | `nome`, `sobrenome`, `idade` (10-120), `email`, `senha`, `confirmar_senha` | `201` com `token`, `usuario` e `codigo_recuperacao` (aparece **uma vez**) |
-| `POST /api/auth/login` | `email`, `senha` | `200` com `token` e `usuario`. Após 5 erros, bloqueia aquele e-mail por 5 minutos (`429`) |
-| 🔒 `GET /api/auth/me` | | dados do usuário |
-| 🔒 `POST /api/auth/alterar-senha` | `senha_atual`, `nova_senha`, `confirmar_senha` | novo `token`; os tokens antigos deixam de valer |
-| `POST /api/auth/recuperar` | `email`, `codigo`, `nova_senha`, `confirmar_senha` | novo `token` e **novo** `codigo_recuperacao`; o código usado deixa de valer |
-| 🔒 `POST /api/auth/novo-codigo` | `senha` | novo `codigo_recuperacao` (o anterior deixa de valer) |
-| 🔒 `DELETE /api/auth/conta` | `senha` | exclui a conta e todas as rotinas |
+As informações inseridas pelo usuário na funcionalidade de IA são enviadas ao Google para processamento. O usuário deve evitar inserir dados sensíveis.
 
-**Regras de senha:** 8 a 128 caracteres, com letras e números. A mensagem de erro de login é a mesma para e-mail inexistente e senha errada. O código de recuperação tem o formato `XXXX-XXXX-XXXX` (aceita minúsculas e espaços ao digitar).
+## 10. Recuperação de senha
 
-### Rotinas e recomendações
+O Sincro oferece duas formas de recuperação de senha.
 
-| Método e rota | Corpo | Resposta |
-|---|---|---|
-| 🔒 `GET /api/atividades` | | lista de atividades e recomendações de sono/água para a idade do usuário |
-| 🔒 `GET /api/modelos` | | modelos prontos (`id`, `nome`, `emoji`, `descricao`, `titulo`, `itens`) |
-| 🔒 `POST /api/rotinas/manual` | `titulo`, `itens` | `201` com a rotina completa |
-| 🔒 `POST /api/rotinas/ia` | `rotina_atual` (mín. 10 caracteres), `objetivos` (mín. 5), `acorda`, `dorme` (`HH:MM`); opcionais: `compromissos`, `peso` (20 a 400), `trabalho_inicio`, `trabalho_fim` | `201` com a rotina; `origem` é `ia` ou `ia_fallback`. Em fallback, vem `motivo_fallback`; com IA, vem `modelo_ia` |
-| 🔒 `GET /api/rotinas` | | lista resumida (`id`, `titulo`, `origem`, `criado_em`) |
-| 🔒 `GET /api/rotinas/<id>` | | rotina completa com `itens` e `avisos` |
-| 🔒 `PUT /api/rotinas/<id>` | `titulo`, `itens` | rotina atualizada, com os avisos recalculados |
-| 🔒 `DELETE /api/rotinas/<id>` | | confirmação |
+### 10.1 Recuperação por código
 
-**Formato de cada item:** `{"atividade": "sono", "inicio": "23:00", "fim": "07:00", "descricao": "texto"}`. No máximo 60 itens por rotina. Cada usuário só acessa as próprias rotinas (rotina de outro usuário responde `404`).
+O usuário recebe um código de recuperação durante o cadastro. Esse código pode ser utilizado para definir uma nova senha caso perca o acesso à conta.
 
-### Sistema
+O código é armazenado de forma protegida no banco de dados e pode ser renovado pela área da conta, conforme as funcionalidades disponíveis no sistema.
 
-| Método e rota | Resposta |
+### 10.2 Recuperação por e-mail
+
+O usuário informa o e-mail cadastrado na tela de recuperação.
+
+O processo funciona da seguinte forma:
+
+1. O sistema recebe o endereço informado.
+2. O back-end gera um token aleatório.
+3. O hash do token é armazenado no banco.
+4. O sistema cria um link de redefinição usando a variável `APP_URL`.
+5. A Brevo recebe a solicitação de envio do e-mail.
+6. O usuário abre o link e cadastra uma nova senha.
+7. O servidor valida o token e atualiza a senha.
+
+O link possui validade de 30 minutos e pode ser utilizado apenas uma vez.
+
+A resposta da solicitação é genérica para evitar revelar se determinado endereço de e-mail possui cadastro.
+
+### Rotas relacionadas
+
+- `POST /api/auth/esqueci`
+- `POST /api/auth/redefinir`
+
+## 11. API e comunicação
+
+O front-end se comunica com o back-end por meio de solicitações HTTP e respostas em JSON.
+
+A aplicação utiliza rotas organizadas sob o caminho `/api`.
+
+Entre as funções disponíveis estão:
+
+- Cadastro e autenticação.
+- Consulta dos dados do usuário.
+- Recuperação e alteração de senha.
+- Consulta de atividades e modelos.
+- Criação de rotinas manuais.
+- Criação de rotinas com IA.
+- Listagem, consulta, edição e exclusão de rotinas.
+- Diagnóstico da integração com a IA.
+- Verificação de saúde da aplicação.
+
+As rotas protegidas exigem autenticação por token JWT enviado no cabeçalho `Authorization`.
+
+## 12. Front-end
+
+O front-end utiliza HTML, CSS e JavaScript, sem depender de um framework de interface.
+
+A aplicação funciona como uma página única, com navegação interna controlada pelo JavaScript.
+
+O arquivo `static/js/app.js` organiza as telas e a navegação.
+
+O arquivo `static/js/sincro-api.js` concentra a comunicação com as rotas do back-end.
+
+O arquivo `static/css/style.css` controla a aparência, os componentes e a adaptação para diferentes tamanhos de tela.
+
+O site pode ser acessado pelo navegador no computador ou no celular.
+
+## 13. Segurança
+
+O projeto utiliza mecanismos para proteger as contas e os dados dos usuários.
+
+Entre eles:
+
+- Senhas armazenadas em formato de hash.
+- Autenticação por token JWT.
+- Validação dos dados recebidos pela API.
+- Controle de acesso às rotinas de cada usuário.
+- Proteção contra tentativas repetidas de login.
+- Tokens de recuperação armazenados por hash.
+- Tokens de redefinição com validade limitada e uso único.
+- Chaves de API armazenadas em variáveis de ambiente.
+- Consultas ao banco de dados com parâmetros.
+- Tratamento de erros no back-end.
+
+As chaves e credenciais não devem ser compartilhadas nem publicadas no repositório.
+
+## 14. Variáveis de ambiente
+
+As configurações sensíveis são fornecidas ao servidor por variáveis de ambiente.
+
+| Variável | Descrição |
 |---|---|
-| `GET /api/saude` | `{"status": "ok", "ia_configurada": true/false}` (útil para conferir a hospedagem) |
-| 🔒 `GET /api/ia/diagnostico` | resultado do teste da IA, com `ok`, `mensagem` e, quando aplicável, a lista de modelos testados |
+| `SECRET_KEY` | Chave utilizada para proteger os tokens |
+| `DATABASE_URL` | Endereço de conexão com o PostgreSQL do Neon |
+| `BREVO_API_KEY` | Chave da API da Brevo |
+| `EMAIL_REMETENTE` | Endereço verificado para envio de e-mails |
+| `EMAIL_NOME` | Nome do remetente |
+| `APP_URL` | Endereço público do Sincro |
+| `GEMINI_API_KEY` | Chave da API do Google Gemini |
+| `GEMINI_MODEL` | Modelo de IA preferencial |
+| `IA_LIMITE_HORA` | Limite de gerações de IA por usuário por hora |
 
-## 9. Front-end
+As variáveis utilizadas em produção devem ser configuradas no painel do Render, em **Environment**.
 
-Página única, sem framework. As telas:
+O arquivo `.env.example` serve apenas como modelo de configuração. Credenciais reais não devem ser inseridas nele.
 
-| Tela | Endereço | O que faz |
-|---|---|---|
-| Início | `#/` | Apresenta o Sincro, passos de uso e perguntas frequentes |
-| Cadastro | `#/cadastro` | Formulário com medidor de força da senha e confirmação; mostra o código de recuperação |
-| Login | `#/login` | Entrar; link "Esqueci minha senha" |
-| Esqueci a senha | `#/recuperar` | E-mail + código + nova senha |
-| Painel | `#/painel` | Lista as rotinas (abrir, editar, apagar) e atalhos para criar |
-| Rotina manual | `#/manual` | Modelos prontos e montagem linha a linha, com recomendações para a idade |
-| Rotina com IA | `#/ia` | Formulário da IA, mensagens de espera e teste de conexão |
-| Ver rotina | `#/rotina/<id>` | Barra de 24 h, avisos, linha do tempo, imprimir, editar, apagar |
-| Editar rotina | `#/editar/<id>` | Altera título, horários e atividades |
-| Minha conta | `#/conta` | Trocar senha, gerar novo código de recuperação, excluir conta |
+## 15. Testes e manutenção
 
-Detalhes de comportamento:
+O projeto possui o arquivo `test_api.py`, destinado a verificar o funcionamento de partes da API.
 
-- Páginas internas redirecionam para o login quando não há sessão; sessão expirada leva ao login com aviso.
-- Os formulários validam no navegador **e** de novo no servidor.
-- Erros da API aparecem na tela em português, sem recarregar a página.
-- O layout se adapta ao celular; a impressão da rotina esconde menus e botões.
-- As animações respeitam a preferência do sistema "reduzir movimento".
+Os testes podem abranger funcionalidades como:
 
-## 10. Segurança
+- Cadastro e validação de usuários.
+- Login e autenticação.
+- Recuperação de senha.
+- Criação e edição de rotinas.
+- Modelos prontos.
+- Regras de validação.
+- Integração com inteligência artificial.
+- Modo automático quando a IA falha.
 
-| Tema | Como é tratado |
-|---|---|
-| Senhas | Guardadas só como hash (Werkzeug). Regras de tamanho e composição |
-| Sessão | JWT assinado (HS256), validade de 7 dias, invalidado ao trocar/redefinir a senha |
-| Força bruta | 5 erros de senha bloqueiam o e-mail por 5 minutos; a recuperação por código tem bloqueio igual |
-| Enumeração de contas | Mesma mensagem para e-mail inexistente e senha errada; tempo de resposta equalizado com hash falso |
-| Código de recuperação | Aleatório (`secrets`), guardado como hash, de uso único, renovável |
-| Segredos | `.env` fora do Git (`.gitignore`); `SECRET_KEY` gerada automaticamente se faltar |
-| Chave da IA | Fica só no servidor; enviada em cabeçalho, nunca em URL; nunca devolvida ao navegador |
-| Injeção SQL | Todas as consultas usam parâmetros (`?`) |
-| XSS | O front escapa os textos antes de exibi-los |
-| Isolamento | Toda consulta de rotina filtra por `usuario_id` |
-| Cabeçalhos | `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` e `Cache-Control: no-store` na API |
-| Modo debug | Desligado por padrão (só liga com `FLASK_DEBUG=1`) |
-| Cota da IA | Limite de gerações por usuário por hora |
+A manutenção da versão publicada envolve acompanhar os logs do Render, verificar a conexão com o Neon e conferir o envio de e-mails pela Brevo.
 
-## 11. Configuração (variáveis de ambiente)
+O usuário final não precisa executar esses testes para acessar o site.
 
-Definidas no arquivo `.env` (modelo em `.env.example`):
+## 16. Limitações e melhorias futuras
 
-| Variável | Para que serve | Padrão |
-|---|---|---|
-| `SECRET_KEY` | Assina os tokens de login | gerada automática em `.secret_key` |
-| `GEMINI_API_KEY` | Chave da IA | vazio (usa o modo automático) |
-| `GEMINI_MODEL` | Modelo(s) preferido(s), separados por vírgula | `gemini-3.8-flash` e reservas |
-| `DB_PATH` | Caminho do banco | `sincro.db` na pasta do projeto |
-| `IA_LIMITE_HORA` | Gerações de IA por usuário por hora | `10` |
-| `FLASK_DEBUG` | `1` liga o modo debug (só no seu computador) | desligado |
-| `PORT` | Porta ao rodar `python app.py` | `5000` |
-| `DEMO_EMAIL` e `DEMO_SENHA` | Criam, a cada inicialização, uma conta de demonstração com uma rotina de exemplo (útil em hospedagem com disco temporário) | desligado |
+A disponibilidade de algumas funcionalidades depende de serviços externos.
 
-## 12. Testes
+- A geração com IA depende da disponibilidade e dos limites do Google Gemini.
+- O envio de e-mails depende da configuração e disponibilidade da Brevo.
+- O acesso ao banco depende da conexão com o Neon.
+- A disponibilidade do site depende do serviço de hospedagem Render.
 
-`python test_api.py` executa mais de 50 verificações em um banco temporário, sem internet e sem chave de IA. A integração com o Gemini é testada com respostas simuladas (resposta correta, erro de chave, cota esgotada, modelo inexistente com troca para o próximo, JSON quebrado).
+Possíveis melhorias futuras incluem notificações, exportação de rotinas, histórico de alterações e novos modelos de organização.
 
-Cobertura: cadastro e validações, login e bloqueio, troca de senha e invalidação de tokens, recuperação de senha e novo código, rotas protegidas, rotina manual, modelos prontos, edição, listagem, exclusão, rotina com IA e plano B, limite de uso da IA, diagnóstico e exclusão de conta.
+## Considerações finais
 
-Os testes de tela (navegador) foram executados manualmente com automação, cobrindo cadastro, código de recuperação, modelos, edição, recuperação de senha, IA em modo automático, sessão expirada, rotas inexistentes e ausência de rolagem lateral no celular. Esses scripts não fazem parte do repositório.
+O Sincro reúne ferramentas de organização pessoal em um site acessível pela internet.
 
-## 13. Limitações conhecidas e melhorias futuras
+O Render é responsável pela hospedagem, o Neon pelo armazenamento dos dados, a Brevo pelo envio de e-mails e o Google Gemini pela geração de sugestões com inteligência artificial.
 
-**Limitações**
-
-- Sem envio de e-mail: perder a senha **e** o código de recuperação impede recuperar a conta.
-- A qualidade e a disponibilidade da IA dependem do plano gratuito do Gemini (limites baixos por modelo).
-- O SQLite atende bem a um site pequeno; para muitos acessos simultâneos o ideal seria migrar para PostgreSQL.
-- Não há painel de administração nem verificação de e-mail no cadastro.
-
-**Melhorias futuras**
-
-- Recuperação de senha por e-mail e confirmação de cadastro.
-- Rotinas diferentes por dia da semana e lembretes por notificação.
-- Exportar a rotina para PDF ou para o calendário do celular.
-- Histórico de versões da rotina.
+Essa estrutura separa as responsabilidades dos serviços e facilita a manutenção e a evolução do projeto.
