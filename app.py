@@ -14,6 +14,7 @@ from functools import wraps
 import jwt
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request, g, send_from_directory
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
@@ -23,11 +24,15 @@ import routine_rules as regras
 from ai_service import IAIndisponivel, diagnosticar, gerar_com_ia
 
 app = Flask(__name__, static_folder="static", static_url_path="")
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)  # atrás do proxy do Render: IP e https reais
+app.config["MAX_CONTENT_LENGTH"] = 100 * 1024
 def _chave_secreta():
     """Usa SECRET_KEY do .env; se não houver, cria uma aleatória e guarda em .secret_key."""
     k = os.getenv("SECRET_KEY", "").strip()
     if k and not k.startswith("troque"):
         return k
+    if os.getenv("RENDER"):
+        app.logger.warning("SECRET_KEY não definida: no Render, defina-a em Environment (senão todos são deslogados a cada reinício).")
     arq = os.path.join(database.BASE_DIR, ".secret_key")
     if os.path.exists(arq):
         return open(arq, encoding="utf-8").read().strip()
@@ -53,12 +58,36 @@ def cabecalhos_seguranca(resp):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "same-origin"
+    if request.is_secure:
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
+    resp.headers["Content-Security-Policy"] = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
+        "script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'")
     if request.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
     return resp
 
 
 # ---------------- utilidades ----------------
+def corpo_json():
+    """Corpo JSON como dict; qualquer outra coisa (lista, texto, vazio) vira {}."""
+    d = request.get_json(silent=True)
+    return d if isinstance(d, dict) else {}
+
+
+def motivo_amigavel(tecnico):
+    """Traduz o erro técnico da IA para uma frase que o usuário entende (o técnico fica só no log)."""
+    t = tecnico.lower()
+    if "problemas" in t:
+        return "A IA devolveu uma rotina fora das regras de saúde, então o Sincro usou o modo automático."
+    if "chave" in t or "gemini_api_key" in t:
+        return "A IA ainda não está configurada corretamente neste servidor."
+    if "sem conexão" in t:
+        return "Não foi possível falar com a IA agora."
+    if "429" in t:
+        return "O limite gratuito da IA acabou por agora."
+    return "A IA não respondeu desta vez."
+
+
 def erro(mensagem, codigo=400):
     return jsonify({"erro": mensagem}), codigo
 
@@ -98,11 +127,15 @@ def validar_itens(itens):
         return None, "Máximo de 60 atividades por rotina."
     limpos = []
     for n, it in enumerate(itens, start=1):
+        if not isinstance(it, dict):
+            return None, f"Item {n}: formato inválido."
         atividade = str(it.get("atividade", "")).lower().strip()
         if atividade not in regras.ATIVIDADES:
             return None, f"Item {n}: atividade inválida. Use: {', '.join(regras.ATIVIDADES)}."
         if not (regras.hora_valida(it.get("inicio")) and regras.hora_valida(it.get("fim"))):
             return None, f"Item {n}: use horários no formato HH:MM (ex.: 07:30)."
+        if it["inicio"] == it["fim"]:
+            return None, f"Item {n}: o início e o fim não podem ser iguais."
         limpos.append({"atividade": atividade, "inicio": it["inicio"], "fim": it["fim"],
                        "descricao": str(it.get("descricao", "")).strip()[:200]})
     return limpos, None
@@ -135,6 +168,7 @@ def rotina_completa(rotina_id, usuario_id):
     resposta = dict(r)
     resposta["itens"] = itens
     resposta["avisos"] = regras.analisar(itens, g.usuario["idade"])
+    resposta["balanco"] = regras.resumo_dia(itens)
     return resposta
 
 
@@ -173,7 +207,7 @@ def _usuario_json(u):
 
 @app.post("/api/auth/cadastro")
 def cadastro():
-    d = request.get_json(silent=True) or {}
+    d = corpo_json()
     nome = " ".join(str(d.get("nome", "")).split())
     sobrenome = " ".join(str(d.get("sobrenome", "")).split())
     email = str(d.get("email", "")).strip().lower()
@@ -212,14 +246,14 @@ def cadastro():
 
 @app.post("/api/auth/login")
 def login():
-    d = request.get_json(silent=True) or {}
+    d = corpo_json()
     email = str(d.get("email", "")).strip().lower()
     senha = str(d.get("senha", ""))
     db = database.get_db()
     agora = int(time.time())
     chave = f"{email}|{request.remote_addr}"
 
-    db.execute("DELETE FROM tentativas_login WHERE quando < ? AND chave NOT LIKE 'ia|%'", (agora - JANELA_SEG,))
+    db.execute("DELETE FROM tentativas_login WHERE quando < ? AND chave NOT LIKE 'ia|%' AND chave NOT LIKE 'diag|%'", (agora - JANELA_SEG,))
     n, primeira = db.execute("SELECT COUNT(*), MIN(quando) FROM tentativas_login WHERE chave = ?", (chave,)).fetchone()
     if n >= LIMITE_TENTATIVAS:
         minutos = max(1, math.ceil((primeira + JANELA_SEG - agora) / 60))
@@ -250,7 +284,7 @@ def me():
 @app.post("/api/auth/alterar-senha")
 @login_obrigatorio
 def alterar_senha():
-    d = request.get_json(silent=True) or {}
+    d = corpo_json()
     atual, nova = str(d.get("senha_atual", "")), str(d.get("nova_senha", ""))
     db = database.get_db()
     u = db.execute("SELECT * FROM usuarios WHERE id = ?", (g.usuario["id"],)).fetchone()
@@ -273,7 +307,7 @@ def alterar_senha():
 @login_obrigatorio
 def gerar_novo_codigo():
     """Gera um novo código de recuperação (o antigo deixa de valer). Exige a senha."""
-    d = request.get_json(silent=True) or {}
+    d = corpo_json()
     db = database.get_db()
     u = db.execute("SELECT senha_hash FROM usuarios WHERE id = ?", (g.usuario["id"],)).fetchone()
     if not check_password_hash(u["senha_hash"], str(d.get("senha", ""))):
@@ -286,14 +320,14 @@ def gerar_novo_codigo():
 @app.post("/api/auth/recuperar")
 def recuperar_senha():
     """Esqueci minha senha: e-mail + código de recuperação + nova senha."""
-    d = request.get_json(silent=True) or {}
+    d = corpo_json()
     email = str(d.get("email", "")).strip().lower()
     codigo = _normalizar_codigo(d.get("codigo", ""))
     nova = str(d.get("nova_senha", ""))
     db = database.get_db()
     agora = int(time.time())
     chave = f"rec|{email}|{request.remote_addr}"
-    db.execute("DELETE FROM tentativas_login WHERE quando < ? AND chave NOT LIKE 'ia|%'", (agora - JANELA_SEG,))
+    db.execute("DELETE FROM tentativas_login WHERE quando < ? AND chave NOT LIKE 'ia|%' AND chave NOT LIKE 'diag|%'", (agora - JANELA_SEG,))
     n, primeira = db.execute("SELECT COUNT(*), MIN(quando) FROM tentativas_login WHERE chave = ?", (chave,)).fetchone()
     if n >= LIMITE_TENTATIVAS:
         minutos = max(1, math.ceil((primeira + JANELA_SEG - agora) / 60))
@@ -325,7 +359,7 @@ def recuperar_senha():
 @app.delete("/api/auth/conta")
 @login_obrigatorio
 def excluir_conta():
-    d = request.get_json(silent=True) or {}
+    d = corpo_json()
     db = database.get_db()
     u = db.execute("SELECT senha_hash FROM usuarios WHERE id = ?", (g.usuario["id"],)).fetchone()
     if not check_password_hash(u["senha_hash"], str(d.get("senha", ""))):
@@ -355,7 +389,7 @@ def listar_modelos():
 @app.post("/api/rotinas/manual")
 @login_obrigatorio
 def criar_manual():
-    d = request.get_json(silent=True) or {}
+    d = corpo_json()
     itens, msg = validar_itens(d.get("itens"))
     if msg:
         return erro(msg)
@@ -367,7 +401,7 @@ def criar_manual():
 @app.post("/api/rotinas/ia")
 @login_obrigatorio
 def criar_com_ia():
-    d = request.get_json(silent=True) or {}
+    d = corpo_json()
     rotina_atual = str(d.get("rotina_atual", "")).strip()
     objetivos = str(d.get("objetivos", "")).strip()
     acorda, dorme = d.get("acorda"), d.get("dorme")
@@ -375,10 +409,12 @@ def criar_com_ia():
         return erro("Descreva sua rotina atual e o que você quer melhorar.")
     if not (regras.hora_valida(acorda) and regras.hora_valida(dorme)):
         return erro("Informe 'acorda' e 'dorme' no formato HH:MM.")
+    if acorda == dorme:
+        return erro("Os horários de acordar e dormir não podem ser iguais.")
 
     peso = d.get("peso")
-    if peso not in (None, "") and not (isinstance(peso, (int, float)) and not isinstance(peso, bool) and 20 <= peso <= 400):
-        return erro("Peso inválido. Informe um número entre 20 e 400 (kg) ou deixe em branco.")
+    if peso not in (None, "") and not (isinstance(peso, (int, float)) and not isinstance(peso, bool) and 25 <= peso <= 300):
+        return erro("Peso inválido. Informe um número entre 25 e 300 (kg) ou deixe em branco.")
 
     # limite de uso da IA por usuário, para proteger a cota gratuita do Gemini
     db, agora = database.get_db(), int(time.time())
@@ -398,16 +434,21 @@ def criar_com_ia():
     motivo = None
     try:
         resultado = gerar_com_ia(g.usuario, dados)
+        graves = regras.avisos_graves(regras.analisar(resultado["itens"], g.usuario["idade"], dados["peso"]))
+        if graves:  # a IA devolveu um JSON válido, mas uma rotina quebrada: não salva
+            raise IAIndisponivel("A IA devolveu uma rotina com problemas: " + graves[0])
         origem = "ia"
     except IAIndisponivel as e:
-        motivo = str(e)
+        motivo = motivo_amigavel(str(e))
         app.logger.warning("IA indisponível, usando plano B: %s", e)
-        itens = regras.gerar_rotina_basica(g.usuario["idade"], acorda, dorme,
-                                           d.get("trabalho_inicio") if regras.hora_valida(d.get("trabalho_inicio")) else None,
-                                           d.get("trabalho_fim") if regras.hora_valida(d.get("trabalho_fim")) else None)
+        itens, notas = regras.montar_rotina_basica(
+            g.usuario["idade"], acorda, dorme,
+            d.get("trabalho_inicio") if regras.hora_valida(d.get("trabalho_inicio")) else None,
+            d.get("trabalho_fim") if regras.hora_valida(d.get("trabalho_fim")) else None,
+            texto=f"{rotina_atual} {objetivos}", compromissos=dados["compromissos"], peso=dados["peso"])
         resultado = {"titulo": "Rotina saudável sugerida", "itens": itens,
-                     "resumo": "Rotina gerada pelo modo automático do Sincro, seguindo as recomendações de "
-                               "sono, alimentação, hidratação e treino para a sua idade."}
+                     "resumo": " ".join(["Rotina gerada pelo modo automático do Sincro a partir dos seus horários e das "
+                                         "recomendações de sono, alimentação, hidratação e exercício para a sua idade."] + notas)}
         origem = "ia_fallback"
 
     rotina_id = salvar_rotina(g.usuario["id"], resultado["titulo"], origem, resultado["resumo"], resultado["itens"])
@@ -440,7 +481,7 @@ def ver_rotina(rotina_id):
 def editar_rotina(rotina_id):
     if rotina_completa(rotina_id, g.usuario["id"]) is None:
         return erro("Rotina não encontrada.", 404)
-    d = request.get_json(silent=True) or {}
+    d = corpo_json()
     itens, msg = validar_itens(d.get("itens"))
     if msg:
         return erro(msg)
@@ -476,6 +517,14 @@ def saude():
 @login_obrigatorio
 def diagnostico_ia():
     """Testa a chave do Gemini e explica, em português, o que está errado (se estiver)."""
+    db, agora = database.get_db(), int(time.time())
+    chave = f"diag|{g.usuario['id']}"
+    db.execute("DELETE FROM tentativas_login WHERE chave = ? AND quando < ?", (chave, agora - 3600))
+    if db.execute("SELECT COUNT(*) FROM tentativas_login WHERE chave = ?", (chave,)).fetchone()[0] >= 5:
+        db.commit()
+        return jsonify({"ok": False, "modelos": [], "mensagem": "Você já testou a conexão várias vezes. Tente de novo em alguns minutos."})
+    db.execute("INSERT INTO tentativas_login (chave, quando) VALUES (?, ?)", (chave, agora))
+    db.commit()
     return jsonify(diagnosticar())
 
 
@@ -488,6 +537,8 @@ def home():
 def nao_encontrado(_e):
     if request.path.startswith("/api/"):
         return erro("Rota não encontrada.", 404)
+    if "." in request.path.rsplit("/", 1)[-1]:  # arquivo (js, css, png) que não existe
+        return "Não encontrado", 404
     return send_from_directory(app.static_folder, "index.html")
 
 

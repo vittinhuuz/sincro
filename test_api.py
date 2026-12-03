@@ -78,7 +78,9 @@ _orig = ai_service.requests.post
 boa = {"titulo":"Rotina IA","resumo":"Ajustei seu sono.","itens":[
   {"atividade":"sono","inicio":"23:00","fim":"07:00","descricao":"x"},{"atividade":"alimentacao","inicio":"07:30","fim":"08:00","descricao":"x"},
   {"atividade":"trabalho","inicio":"09:00","fim":"17:00","descricao":"x"},{"atividade":"alimentacao","inicio":"12:30","fim":"13:10","descricao":"x"},
-  {"atividade":"musculacao","inicio":"18:00","fim":"19:00","descricao":"x"},{"atividade":"hidratacao","inicio":"10:00","fim":"10:05","descricao":"x"}]}
+  {"atividade":"musculacao","inicio":"18:00","fim":"19:00","descricao":"x"},{"atividade":"alimentacao","inicio":"20:00","fim":"20:40","descricao":"x"},
+  {"atividade":"alimentacao","inicio":"16:00","fim":"16:20","descricao":"x"},
+  *[{"atividade":"hidratacao","inicio":h,"fim":h[:3]+"05","descricao":"x"} for h in ("09:00","11:00","15:00","17:00","21:00")]]}
 corpo_ia = {"rotina_atual":"Acordo 7h e trabalho o dia todo","objetivos":"treinar e dormir melhor","acorda":"07:00","dorme":"23:00"}
 os.environ["GEMINI_API_KEY"] = "chave-de-teste-SEGREDO"
 ai_service.requests.post = lambda *a, **k: _Resp(200, {"candidates":[{"content":{"parts":[{"text":"```json\n"+_json.dumps(boa)+"\n```"}]}}]})
@@ -86,7 +88,7 @@ r = c.post("/api/rotinas/ia", headers=H, json=corpo_ia)
 ok(r.status_code == 201 and r.json["origem"] == "ia" and r.json["titulo"] == "Rotina IA", "IA simulada: resposta válida vira rotina (origem=ia)")
 ai_service.requests.post = lambda *a, **k: _Resp(403, {"error":{"message":"API key not valid"}})
 r = c.post("/api/rotinas/ia", headers=H, json=corpo_ia)
-ok(r.json["origem"] == "ia_fallback" and "403" in r.json["motivo_fallback"], "IA simulada: erro 403 cai no plano B com motivo")
+ok(r.json["origem"] == "ia_fallback" and "configurad" in r.json["motivo_fallback"] and "HTTP" not in r.json["motivo_fallback"], "IA simulada: erro 403 cai no plano B com motivo amigável")
 ok("SEGREDO" not in _json.dumps(r.json), "a chave da IA nunca aparece na resposta")
 
 # encadeamento de modelos: o 1º não existe (404), o 2º responde
@@ -150,5 +152,47 @@ ok(c.post("/api/auth/login", json={"email":"demo@sincro.com","senha":"Demo12345"
 _tok = c.post("/api/auth/login", json={"email":"demo@sincro.com","senha":"Demo12345"}).json["token"]
 ok(len(c.get("/api/rotinas", headers={"Authorization": f"Bearer {_tok}"}).json) == 1, "conta demo vem com 1 rotina e sem duplicar")
 os.environ["DEMO_EMAIL"] = ""
+
+# --- robustez, isolamento e regras dos modelos ---
+mk = lambda e: c.post("/api/auth/cadastro", json={"nome":"Ana","sobrenome":"Lima","idade":20,"email":e,"senha":"Senha1234"}).json["token"]
+HA, HB = {"Authorization": "Bearer " + mk("ana2@x.com")}, {"Authorization": "Bearer " + mk("bia@x.com")}
+rid = c.post("/api/rotinas/manual", headers=HA, json={"itens":[{"atividade":"sono","inicio":"23:00","fim":"07:00"}]}).json["id"]
+ok(c.get(f"/api/rotinas/{rid}", headers=HB).status_code == 404, "usuário B não vê a rotina do A")
+ok(c.put(f"/api/rotinas/{rid}", headers=HB, json={"itens":[{"atividade":"sono","inicio":"22:00","fim":"06:00"}]}).status_code == 404, "usuário B não edita a rotina do A")
+ok(c.delete(f"/api/rotinas/{rid}", headers=HB).status_code == 404, "usuário B não apaga a rotina do A")
+ok(c.post("/api/rotinas/manual", headers=HA, json={"itens":["x"]}).status_code == 400, "item que não é objeto dá 400 (não 500)")
+ok(c.post("/api/rotinas/manual", headers=HA, json=[1, 2]).status_code == 400, "corpo que não é objeto dá 400 (não 500)")
+ok(c.post("/api/auth/login", json=[1]).status_code == 401, "login com corpo inválido não derruba o servidor")
+ok(c.post("/api/rotinas/manual", headers=HA, json={"itens":[{"atividade":"estudo","inicio":"08:00","fim":"08:00"}]}).status_code == 400, "início igual ao fim é rejeitado")
+import routine_rules as _r
+ok(all(_r.analisar(m["itens"], 20) == [] for m in _r.MODELOS), "modelos prontos não geram avisos")
+ok(all(_r.para_min(i["fim"]) > _r.para_min(i["inicio"]) for m in _r.MODELOS for i in m["itens"] if i["atividade"] == "hidratacao"), "lembretes de água terminam depois de começar")
+ok(c.get("/js/nao-existe.js").status_code == 404, "arquivo estático inexistente dá 404")
+ok("frame-ancestors" in c.get("/api/saude").headers.get("Content-Security-Policy", ""), "cabeçalho CSP presente")
+
+# --- plano B: perfis variados (turno da noite, adolescente, dorme tarde...) ---
+perfis = {"comercial": (30,"07:00","23:00","09:00","18:00"), "turno da noite": (28,"15:00","07:00","22:00","06:00"),
+          "adolescente": (14,"06:00","22:00","07:00","12:30"), "dorme muito tarde": (22,"10:00","03:00"), "40 anos": (40,"06:30","22:30","08:00","17:00"),
+          "sono curto (ajusta)": (30,"07:00","01:00","09:00","18:00")}
+for nome, args in perfis.items():
+    it, notas = _r.montar_rotina_basica(*args, texto="quero treinar", peso=80)
+    ok(_r.analisar(it, args[0]) == [], f"plano B sem avisos: {nome}")
+ok(any("Antecipei" in n for n in _r.montar_rotina_basica(*perfis["sono curto (ajusta)"])[1]), "plano B antecipa o sono quando é curto")
+it, _n = _r.montar_rotina_basica(25, "06:00", "22:00", "08:00", "20:00")
+ok(any("somam" in a for a in _r.analisar(it, 25)) and _r.resumo_dia(it)["livre_min"] > 0, "jornada de 12h gera aviso de carga excessiva")
+ok(any("livres" in a for a in _r.analisar([{"atividade":"sono","inicio":"22:00","fim":"06:00"},{"atividade":"trabalho","inicio":"06:00","fim":"22:00"}], 30)), "dia sem tempo livre gera aviso")
+it, _n = _r.montar_rotina_basica(30, "07:00", "23:00", "09:00", "18:00", compromissos="Academia 19h às 20h", peso=90)
+ok(any(i["atividade"] == "outro" and i["inicio"] == "19:00" for i in it) and sum(i["atividade"] == "hidratacao" for i in it) >= 12, "plano B respeita compromisso fixo e usa o peso na água")
+ok(_r.extrair_compromissos("Aula 8h–12h, trabalho 14:00 às 18:00, 3 a 5 vezes") == [("08:00","12:00"),("14:00","18:00")], "extrai compromissos do texto")
+ok(c.post("/api/rotinas/ia", headers=HA, json={**corpo_ia, "acorda": "07:00", "dorme": "07:00"}).status_code == 400, "acordar e dormir no mesmo horário é rejeitado")
+# IA devolve JSON válido, mas com horários em conflito: o Sincro recusa e usa o plano B
+os.environ["GEMINI_API_KEY"] = "chave-de-teste"
+ruim = {**boa, "itens": boa["itens"] + [{"atividade":"estudo","inicio":"23:00","fim":"23:30","descricao":"x"}]}
+ai_service.requests.post = lambda *a, **k: _Resp(200, {"candidates":[{"content":{"parts":[{"text":_json.dumps(ruim)}]}}]})
+rr = c.post("/api/rotinas/ia", headers=HA, json=corpo_ia).json
+ok(rr["origem"] == "ia_fallback" and "fora das regras" in rr["motivo_fallback"], "rotina ruim da IA é recusada (plano B)")
+ok("balanco" in rr and rr["balanco"]["livre_min"] > 0, "resposta traz o balanço do dia")
+ai_service.requests.post = _orig
+os.environ["GEMINI_API_KEY"] = ""
 
 print("\nTudo certo!")

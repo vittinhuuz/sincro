@@ -7,6 +7,7 @@ o gerador por regras (routine_rules.gerar_rotina_basica) como plano B.
 """
 import json
 import os
+import time
 import requests
 
 import routine_rules as regras
@@ -32,8 +33,11 @@ REGRAS DE SAÚDE (obrigatórias):
 REGRAS DE FORMATO:
 - Cubra as 24 horas do dia, respeitando os compromissos fixos.
 - Use apenas estas atividades: sono, alimentacao, hidratacao, musculacao, trabalho, estudo, lazer, outro.
-- Horários no formato HH:MM (24h). O sono começa na hora de dormir e termina na hora de acordar.
-- Inclua pelo menos 5 lembretes de hidratacao (duração de 5 minutos cada).
+- Horários no formato HH:MM (24h). O sono começa na hora de dormir e termina na hora de acordar; se isso der menos horas
+  que o mínimo recomendado, antecipe a hora de dormir e explique no resumo.
+- Inclua pelo menos 5 lembretes de hidratacao (duração de 5 minutos cada), somando a meta diária de água.
+- Pelo menos 3 refeições, com no máximo 4 a 5 horas acordado entre elas; a última, 2h ou mais antes de dormir.
+- Reserve pelo menos 1h30 de lazer ou descanso, se os compromissos permitirem.
 - Não sobreponha atividades (exceto hidratacao, e alimentacao dentro do expediente).
 - Responda SOMENTE com JSON válido neste formato:
 {{"titulo": "string curta", "resumo": "2 a 3 frases explicando as melhorias feitas",
@@ -57,6 +61,8 @@ def _validar(resposta):
             atividade = "outro"
         ini, fim = it.get("inicio"), it.get("fim")
         if not (regras.hora_valida(ini) and regras.hora_valida(fim)):
+            continue
+        if ini == fim:
             continue
         itens.append({
             "atividade": atividade,
@@ -122,9 +128,14 @@ def gerar_com_ia(usuario, dados):
         "generationConfig": {"responseMimeType": "application/json"},
     }
     falhas = []
+    prazo = time.monotonic() + 90  # tempo total, abaixo do timeout do gunicorn (120 s)
     for modelo in _modelos()[:MAX_MODELOS_POR_PEDIDO]:
+        restante = prazo - time.monotonic()
+        if restante < 5:
+            falhas.append("tempo esgotado")
+            break
         try:
-            r = _chamar(modelo, chave, corpo, timeout=60)
+            r = _chamar(modelo, chave, corpo, timeout=min(25, restante))
         except requests.RequestException as erro:  # sem internet, tempo esgotado...
             raise IAIndisponivel(f"Sem conexão com a IA ({type(erro).__name__}).")
         if r.status_code != 200:

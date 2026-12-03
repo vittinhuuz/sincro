@@ -4,7 +4,7 @@
 const Sincro = (() => {
   const BASE = "/api";
 
-  async function chamar(metodo, caminho, corpo) {
+  async function chamar(metodo, caminho, corpo, sinal) {
     const headers = { "Content-Type": "application/json" };
     const token = localStorage.getItem("sincro_token");
     if (token) headers["Authorization"] = "Bearer " + token;
@@ -13,6 +13,11 @@ const Sincro = (() => {
       method: metodo,
       headers,
       body: corpo ? JSON.stringify(corpo) : undefined,
+      signal: sinal,
+    }).catch(e => {
+      const x = new Error(e.name === "AbortError" ? "A geração foi cancelada ou demorou demais. Tente de novo." : "Sem conexão com o servidor. Verifique a internet e tente de novo.");
+      x.status = e.name === "AbortError" ? -1 : 0;
+      throw x;
     });
     const dados = await resp.json().catch(() => ({}));
     if (!resp.ok) {
@@ -61,7 +66,7 @@ const Sincro = (() => {
     // itens = [{atividade:"sono", inicio:"23:00", fim:"07:00", descricao:"..."}, ...]
     criarRotinaManual: (titulo, itens) => chamar("POST", "/rotinas/manual", { titulo, itens }),
     // dados = {rotina_atual, objetivos, acorda:"07:00", dorme:"23:00", compromissos?, peso?}
-    criarRotinaComIA: (dados) => chamar("POST", "/rotinas/ia", dados),
+    criarRotinaComIA: (dados, sinal) => chamar("POST", "/rotinas/ia", dados, sinal),
 
     listarRotinas: () => chamar("GET", "/rotinas"),
     verRotina: (id) => chamar("GET", `/rotinas/${id}`),

@@ -16,10 +16,14 @@ let usuario = null;
 /* ---------- utilidades ---------- */
 function toast(msg, erro = false) {
   const t = $("#toast"); t.textContent = msg; t.className = "toast on" + (erro ? " erro" : "");
-  clearTimeout(toast.t); toast.t = setTimeout(() => (t.className = "toast"), 4200);
+  t.setAttribute("aria-live", erro ? "assertive" : "polite");
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.className = "toast"), erro ? Math.max(6000, msg.length * 80) : 4200);
 }
-function carregando(ligar, titulo = "Carregando…", texto = "") {
+function carregando(ligar, titulo = "Carregando…", texto = "", aoCancelar = null) {
   $("#carregando").hidden = !ligar; $("#car-titulo").textContent = titulo; $("#car-texto").textContent = texto;
+  const c = $("#car-cancelar"); c.hidden = !aoCancelar; c.onclick = aoCancelar;
+  [$("#app"), $("#topo")].forEach(x => (x.inert = ligar));  // o fundo não recebe foco enquanto o aviso está aberto
+  if (ligar) { const t = $("#car-titulo"); t.tabIndex = -1; (aoCancelar ? c : t).focus(); }
 }
 const min = h => { const [a, b] = h.split(":"); return +a * 60 + +b; };
 function partes(i, f) { const a = min(i), b = min(f); return b > a ? [[a, b]] : b === 0 ? [[a, 1440]] : [[a, 1440], [0, b]]; }
@@ -32,7 +36,7 @@ function renderTopo() {
   const logado = Sincro.estaLogado();
   $("#topo").innerHTML = `
     <a class="marca" href="#/${logado ? "painel" : ""}" aria-label="Sincro — início"><img class="ic" src="img/livro.png" alt=""><img class="lt" src="img/letreiro.png" alt="Sincro"></a>
-    <nav>${logado
+    <nav aria-label="Principal">${logado
       ? `<span class="ola">Olá, ${esc(usuario?.nome || "")}!</span><a href="#/painel">Minhas rotinas</a><a class="opc" href="#/manual">Nova manual</a><a class="opc" href="#/ia">Nova com IA</a><a href="#/conta">Minha conta</a><button id="sair">Sair</button>`
       : `<a href="#/login">Entrar</a><a href="#/cadastro" class="btn peq" style="color:#fff">Criar conta</a>`}</nav>`;
   const s = $("#sair"); if (s) s.onclick = () => { Sincro.sair(); usuario = null; toast("Você saiu da conta."); ir("#/"); };
@@ -89,16 +93,17 @@ function mostrarCodigo(codigo, titulo, depois) {
     <label class="cod-ok"><input type="checkbox" id="cod-chk"> Já guardei o meu código</label>
     <button class="btn bloco" id="cod-f" disabled>Continuar</button></div>`;
   document.body.appendChild(m);
+  [$("#app"), $("#topo")].forEach(x => (x.inert = true)); $("#cod-t").tabIndex = -1; $("#cod-t").focus();
   $("#cod-c").onclick = async () => { try { await navigator.clipboard.writeText(codigo); toast("Código copiado!"); } catch { toast("Selecione o código e copie manualmente.", true); } };
   $("#cod-b").onclick = () => { const u = URL.createObjectURL(new Blob([`Sincro - código de recuperação de senha\n\n${codigo}\n\nGuarde em local seguro. Não compartilhe.\n`], { type: "text/plain" }));
     const l = document.createElement("a"); l.href = u; l.download = "sincro-codigo-recuperacao.txt"; l.click(); URL.revokeObjectURL(u); };
   $("#cod-chk").onchange = e => { $("#cod-f").disabled = !e.target.checked; };
-  $("#cod-f").onclick = () => { m.remove(); depois && depois(); };
+  $("#cod-f").onclick = () => { [$("#app"), $("#topo")].forEach(x => (x.inert = false)); m.remove(); depois && depois(); };
 }
 
 /* ---------- telas ---------- */
 function telaInicio() {
-  const palavras = ["tempo", "saúde", "foco", "energia", "descanso"]; let k = 0;
+  const palavras = ["tempo", "saúde", "foco", "energia", "descanso"]; let k = 0, trocas = 0;
   app.innerHTML = `
   <section class="hero"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
     ${Array.from({ length: 14 }, (_, n) => `<i class="pt" style="left:${(n * 7.3) % 100}%;animation-delay:${n * .7}s;animation-duration:${9 + n % 5}s"></i>`).join("")}
@@ -128,13 +133,13 @@ function telaInicio() {
       .map(([t, d], n) => `<div class="passo rev" style="--i:${n}"><div class="num">${n + 1}</div><h3>${t}</h3><p>${d}</p></div>`).join("")}</div></div></section>
   <section class="secao faixa"><div class="wrap" style="max-width:760px"><h2 class="rev">Perguntas frequentes</h2><div class="faq rev">
     <details><summary>Como a IA monta a minha rotina?</summary><p>Você descreve o dia atual e o que quer melhorar. A IA considera os seus horários e as recomendações de sono, alimentação, hidratação e treino para a sua idade.</p></details>
-    <details><summary>Meus dados estão seguros?</summary><p>Sua senha é guardada com criptografia (nunca em texto puro), o acesso é protegido por login e você pode trocar a senha ou excluir a conta quando quiser.</p></details>
+    <details><summary>Meus dados estão seguros?</summary><p>Sua senha é guardada com criptografia (nunca em texto puro), o acesso é protegido por login e você pode trocar a senha ou excluir a conta quando quiser. Se usar a rotina com IA, o texto que você escrever é enviado ao Google Gemini, então evite dados sensíveis. Veja a <a href="#/privacidade">política de privacidade</a>.</p></details>
     <details><summary>O Sincro substitui um profissional de saúde?</summary><p>Não. As sugestões são orientações gerais. Para necessidades específicas, procure um médico, nutricionista ou educador físico.</p></details>
     <details><summary>Esqueci minha senha. E agora?</summary><p>Ao criar a conta você recebe um código de recuperação. Na tela de login, clique em “Esqueci minha senha”, informe o e-mail, o código e escolha uma nova senha. Guarde o código em um lugar seguro; dentro da conta você pode gerar um novo.</p></details>
     <details><summary>Posso editar uma rotina depois de criada?</summary><p>Sim. No painel, clique em Editar para mudar o nome, os horários e as atividades quando quiser. Você também pode imprimir ou apagar a rotina.</p></details></div></div></section>
   <section class="cta"><div class="wrap rev"><h2>Pronto para ganhar tempo?</h2><p>Crie sua conta e monte sua primeira rotina em minutos.</p><a class="btn" href="#/cadastro">Criar minha conta</a></div></section>
-  <footer class="rodape">© 2026 Sincro · Organize seu dia, ganhe tempo.<br><small>As recomendações são gerais e não substituem a orientação de profissionais de saúde.</small></footer>`;
-  const el = $("#palavra"); window.__rot = setInterval(() => { el.classList.add("troca"); setTimeout(() => { k = (k + 1) % palavras.length; el.textContent = palavras[k]; el.classList.remove("troca"); }, 350); }, 2600);
+  <footer class="rodape">© 2026 Sincro · Organize seu dia, ganhe tempo. · <a href="#/privacidade">Privacidade e termos</a><br><small>As recomendações são gerais e não substituem a orientação de profissionais de saúde.</small></footer>`;
+  const el = $("#palavra"); if (!matchMedia("(prefers-reduced-motion: reduce)").matches) window.__rot = setInterval(() => { if (++trocas > 5) return clearInterval(window.__rot); el.classList.add("troca"); setTimeout(() => { k = (k + 1) % palavras.length; el.textContent = palavras[k]; el.classList.remove("troca"); }, 350); }, 2600);
 }
 
 function telaAuth(modo) {
@@ -243,7 +248,7 @@ async function telaPainel() {
       <a class="acao ia" href="#/ia"><div class="ico">✨</div><h3>Montar com IA</h3><p>Conte sua rotina atual e o que quer melhorar. A IA monta o dia completo.</p></a></div>
     <h2>Minhas rotinas</h2><div class="lista" id="lista"><div class="sk"></div><div class="sk"></div></div></div></div>`;
   try {
-    const l = await Sincro.listarRotinas();
+    const meu = rotaId; const l = await Sincro.listarRotinas(); if (meu !== rotaId) return;
     $("#lista").innerHTML = l.length ? l.map(r => `<div class="it"><div><b>${esc(r.titulo)} ${selo(r.origem)}</b><small>Criada em ${dataBR(r.criado_em)}</small></div>
       <div><a class="btn sec peq" href="#/rotina/${r.id}">Abrir</a> <a class="btn sec peq" href="#/editar/${r.id}">Editar</a> <button class="btn perigo peq" data-del="${r.id}">Apagar</button></div></div>`).join("")
       : `<div class="vazio"><img src="img/livro.png" alt=""><p>Você ainda não tem nenhuma rotina.<br>Crie a primeira acima!</p></div>`;
@@ -280,14 +285,14 @@ async function telaManual() {
     try { const r = await Sincro.criarRotinaManual($("#titulo").value, itens); window.__confete = true; toast("Rotina salva!"); ir("#/rotina/" + r.id); }
     catch (err) { toast(err.message, true); b.disabled = false; }
   };
-  Sincro.modelos().then(ms => {
+  Sincro.modelos().then(ms => { if (!$("#modelos")) return;
     $("#modelos").innerHTML = ms.map(m => `<button type="button" class="modelo" data-m="${esc(m.id)}"><span class="me">${m.emoji}</span><b>${esc(m.nome)}</b><small>${esc(m.descricao)}</small></button>`).join("");
     $("#modelos").onclick = e => { const b = e.target.closest("[data-m]"); if (!b) return; const m = ms.find(x => x.id === b.dataset.m);
       $("#titulo").value = m.titulo; L.innerHTML = m.itens.map(i => linhaHTML(i.atividade, i.inicio, i.fim, i.descricao)).join("");
       $("#modelos").querySelectorAll(".modelo").forEach(x => x.classList.toggle("sel", x === b)); toast(`Modelo “${m.nome}” aplicado. Ajuste e salve!`); L.scrollIntoView({ behavior: "smooth", block: "nearest" }); };
   }).catch(() => { $("#modelos").innerHTML = '<small class="sub">Não foi possível carregar os modelos.</small>'; });
   try {
-    const r = await Sincro.recomendacoes();
+    const r = await Sincro.recomendacoes(); if (!$("#rec")) return;
     $("#rec").innerHTML = `<h3>Para a sua idade</h3><div class="big"><div><b>${r.recomendacoes.sono_horas[0]}–${r.recomendacoes.sono_horas[1]} h</b>de sono</div><div><b>~${r.recomendacoes.agua_litros} L</b>de água</div></div>
       <ul>${r.recomendacoes.texto.split("\n").map(t => `<li>${esc(t.replace(/^- /, ""))}</li>`).join("")}</ul>`;
   } catch (e) { $("#rec").innerHTML = ""; }
@@ -308,7 +313,7 @@ function telaIA() {
     <p class="dica" style="margin-top:1rem">🔒 Para montar a rotina, o texto que você escreve é enviado ao Google Gemini. Evite incluir dados sensíveis (documentos, endereço, telefone).</p>
     <p class="dica">A IA não está respondendo? <a href="#" id="diag">Testar a conexão com a IA</a><span id="diag-r"></span></p></div></div>`;
   $("#diag").onclick = async e => { e.preventDefault(); const r = $("#diag-r"); r.textContent = " Testando…";
-    try { const d = await Sincro.diagnosticoIA(); r.innerHTML = ` <b style="color:${d.ok ? "#16a34a" : "#b45309"}">${d.ok ? "✅" : "⚠️"} ${esc(d.mensagem)}</b>`; } catch (err) { r.textContent = " " + err.message; } };
+    try { const d = await Sincro.diagnosticoIA(); r.innerHTML = ` <b style="color:${d.ok ? "var(--ok)" : "var(--warn)"}">${d.ok ? "✅" : "⚠️"} ${esc(d.mensagem)}</b>`; } catch (err) { r.textContent = " " + err.message; } };
   $("#f").onsubmit = async e => {
     e.preventDefault();
     const d = { rotina_atual: $("#atual").value.trim(), objetivos: $("#obj").value.trim(), acorda: $("#acorda").value, dorme: $("#dorme").value, compromissos: $("#comp").value.trim() };
@@ -317,16 +322,18 @@ function telaIA() {
     if (!d.acorda || !d.dorme) return toast("Informe os horários de acordar e dormir.", true);
     if ($("#peso").value) d.peso = Number($("#peso").value);
     if ($("#ti").value && $("#tf").value) { d.trabalho_inicio = $("#ti").value; d.trabalho_fim = $("#tf").value; }
-    const msgs = ["Analisando a sua rotina atual…", "Calculando o sono ideal para a sua idade…", "Distribuindo refeições e hidratação…", "Encaixando o treino no melhor horário…", "Quase pronto, ajustando os detalhes…"]; let m = 0;
-    carregando(true, "Montando a sua rotina…", msgs[0]); const iv = setInterval(() => { m = (m + 1) % msgs.length; $("#car-texto").textContent = msgs[m]; }, 2600);
-    try { const r = await Sincro.criarRotinaComIA(d); clearInterval(iv); carregando(false); window.__confete = true; window.__motivo = r.motivo_fallback || null; toast("Rotina criada!"); ir("#/rotina/" + r.id); }
-    catch (err) { clearInterval(iv); carregando(false); toast(err.message, true); }
+    const msgs = ["Analisando a sua rotina atual…", "Conferindo as recomendações de saúde…", "Isso pode levar até um minuto…"]; let m = 0;
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 100000);
+    carregando(true, "Montando a sua rotina…", msgs[0], () => ctl.abort()); const iv = setInterval(() => { m = (m + 1) % msgs.length; $("#car-texto").textContent = msgs[m]; }, 2600);
+    try { const r = await Sincro.criarRotinaComIA(d, ctl.signal); clearTimeout(tm); clearInterval(iv); carregando(false); window.__confete = true; window.__motivo = r.motivo_fallback || null; toast("Rotina criada!"); ir("#/rotina/" + r.id); }
+    catch (err) { clearTimeout(tm); clearInterval(iv); carregando(false); toast(err.message, true); }
   };
 }
 
 async function telaEditar(id) {
   app.innerHTML = `<div class="pag"><div class="wrap"><p class="sub">Carregando…</p></div></div>`;
-  let r; try { r = await Sincro.verRotina(id); } catch (err) { toast(err.message, true); return ir("#/painel"); }
+  const meu = rotaId; let r; try { r = await Sincro.verRotina(id); } catch (err) { if (meu === rotaId) { toast(err.message, true); ir("#/painel"); } return; }
+  if (meu !== rotaId) return;
   app.innerHTML = `<div class="pag"><div class="wrap"><h1>✏️ Editar rotina</h1><p class="sub">Mude o nome, os horários e as atividades. Ao salvar, os avisos de saúde são recalculados.</p>
   <div class="duas"><div class="card"><div class="campo"><label for="titulo">Nome da rotina</label><input id="titulo" maxlength="80" value="${esc(r.titulo)}"></div>
     <label>Adicionar atividade</label><div class="presets">${Object.entries(ATIV).map(([k, v]) => `<button type="button" class="chip" data-add="${k}">${v[0]} ${v[1]}</button>`).join("")}</div>
@@ -343,49 +350,78 @@ async function telaEditar(id) {
     try { await Sincro.editarRotina(id, $("#titulo").value.trim() || r.titulo, itens); toast("Alterações salvas!"); ir("#/rotina/" + id); }
     catch (err) { toast(err.message, true); b.disabled = false; }
   };
-  try { const x = await Sincro.recomendacoes();
+  try { const x = await Sincro.recomendacoes(); if (!$("#rec")) return;
     $("#rec").innerHTML = `<h3>Para a sua idade</h3><div class="big"><div><b>${x.recomendacoes.sono_horas[0]}–${x.recomendacoes.sono_horas[1]} h</b>de sono</div><div><b>~${x.recomendacoes.agua_litros} L</b>de água</div></div>
       <ul>${x.recomendacoes.texto.split("\n").map(t => `<li>${esc(t.replace(/^- /, ""))}</li>`).join("")}</ul>`; } catch { $("#rec").innerHTML = ""; }
 }
 
 async function telaRotina(id) {
   app.innerHTML = `<div class="pag"><div class="wrap"><p class="sub">Carregando…</p></div></div>`;
-  let r; try { r = await Sincro.verRotina(id); } catch (err) { toast(err.message, true); return ir("#/painel"); }
+  const meu = rotaId; let r; try { r = await Sincro.verRotina(id); } catch (err) { if (meu === rotaId) { toast(err.message, true); ir("#/painel"); } return; }
+  if (meu !== rotaId) return;
   const usadas = [...new Set(r.itens.map(i => i.atividade))];
+  const hm = m => `${Math.floor(m / 60)}h${m % 60 ? String(m % 60).padStart(2, "0") : ""}`;
+  const bal = r.balanco ? `<div class="card" style="margin-top:1rem"><b>Seu dia em números</b><div class="balanco">${Object.entries(r.balanco.por_atividade).map(([k, m]) => `<span>${ATIV[k][0]} ${ATIV[k][1]} <b>${hm(m)}</b></span>`).join("")}<span class="livre">🕒 Tempo livre <b>${hm(r.balanco.livre_min)}</b></span></div>
+      <p class="dica">Tempo livre = lazer + horas sem nada planejado (que também cobrem deslocamento e tarefas de casa).</p></div>` : "";
   const seg = r.itens.flatMap((i, n) => partes(i.inicio, i.fim).map(([a, b]) =>
     `<div class="seg" title="${esc(ATIV[i.atividade][1])} ${i.inicio}–${i.fim}" style="--i:${n};left:${a / 14.4}%;width:${Math.max((b - a) / 14.4, 0.7)}%;background:${ATIV[i.atividade][2]};${i.atividade === "hidratacao" ? "top:0;bottom:60%;z-index:2" : ""}"></div>`)).join("");
   app.innerHTML = `<div class="pag"><div class="wrap" style="max-width:860px">
     <div class="cab"><div><h1>${esc(r.titulo)} ${selo(r.origem)}</h1><p class="sub">Criada em ${dataBR(r.criado_em)}</p></div>
-      <div class="nao-imprimir"><a class="btn sec peq" href="#/painel">← Voltar</a> <a class="btn sec peq" href="#/editar/${r.id}">✏️ Editar</a> <button class="btn sec peq" onclick="print()">🖨️ Imprimir</button> <button class="btn perigo peq" id="del">Apagar</button></div></div>
+      <div class="nao-imprimir"><a class="btn sec peq" href="#/painel">← Voltar</a> <a class="btn sec peq" href="#/editar/${r.id}">✏️ Editar</a> <button class="btn sec peq" id="imp">🖨️ Imprimir</button> <button class="btn perigo peq" id="del">Apagar</button></div></div>
     ${r.origem === "ia_fallback" ? `<div class="avisos warn nao-imprimir"><b>ℹ️ Gerada pelo modo automático</b><p style="margin:.3rem 0 0">A IA não respondeu desta vez, então o Sincro montou a rotina por regras de saúde. Você pode editá-la.${window.__motivo ? `<br><small>Motivo: ${esc(window.__motivo)}</small>` : ""}</p></div>` : ""}
     ${r.resumo ? `<div class="card resumo"><b>${r.origem === "ia" ? "✨ O que a IA ajustou" : "Resumo"}</b><p style="margin:.3rem 0 0">${esc(r.resumo)}</p></div>` : ""}
     <div class="card" style="margin-top:1rem"><b>Seu dia em 24 horas</b><div class="dia" style="margin-top:.6rem">${seg}</div>
       <div class="eixo"><span>0h</span><span>6h</span><span>12h</span><span>18h</span><span>24h</span></div>
       <div class="legenda">${usadas.map(k => `<span><i style="background:${ATIV[k][2]}"></i>${ATIV[k][1]}</span>`).join("")}</div></div>
+    ${bal}
     ${r.avisos.length ? `<div class="avisos warn"><b>⚠️ Pontos de atenção</b><ul>${r.avisos.map(a => `<li>${esc(a)}</li>`).join("")}</ul></div>`
-      : `<div class="avisos ok">✅ Rotina equilibrada: sono, refeições e hidratação dentro das recomendações.</div>`}
+      : `<div class="avisos ok">✅ Sem alertas: sono, refeições, hidratação e tempo livre dentro do esperado.</div>`}
     <ul class="tl">${r.itens.map((i, n) => `<li style="--i:${n}"><div class="h">${i.inicio}<br><small style="color:var(--mut);font-weight:500">até ${i.fim}</small></div>
       <div class="c" style="--cor:${ATIV[i.atividade][2]}"><b>${ATIV[i.atividade][0]} ${ATIV[i.atividade][1]}</b>${i.descricao ? `<span>${esc(i.descricao)}</span>` : ""}</div></li>`).join("")}</ul></div></div>`;
+  $("#imp").onclick = () => window.print();
   window.__motivo = null;
   if (window.__confete) { window.__confete = false; confete(); }
   $("#del").onclick = async () => { if (!confirm("Apagar esta rotina?")) return;
     try { await Sincro.apagarRotina(id); toast("Rotina apagada."); ir("#/painel"); } catch (err) { toast(err.message, true); } };
 }
 
+function telaPrivacidade() {
+  app.innerHTML = `<div class="pag"><div class="wrap" style="max-width:760px"><h1>Privacidade e termos</h1>
+  <div class="card texto"><h3>Que dados o Sincro guarda</h3><p>Nome, sobrenome, idade, e-mail, a senha (somente em forma criptografada) e as rotinas que você cria. Nada disso é vendido ou compartilhado com anunciantes.</p>
+  <h3>Rotina com IA</h3><p>Ao usar “Nova com IA”, o texto que você escreve é enviado ao Google Gemini para gerar a rotina. No plano gratuito, o Google pode usar esse conteúdo para melhorar seus produtos. Por isso, não escreva documentos, endereço, telefone ou informações de saúde sensíveis.</p>
+  <h3>Menores de 18 anos</h3><p>Se você tem menos de 18 anos, use o Sincro com o conhecimento de um responsável.</p>
+  <h3>Seus direitos</h3><p>Em “Minha conta” você pode trocar a senha e excluir a conta, o que apaga todas as suas rotinas de forma permanente.</p>
+  <h3>Saúde e limites do serviço</h3><p>As sugestões são orientações gerais e não substituem médico, nutricionista ou educador físico. O Sincro é um projeto acadêmico: é oferecido sem garantias, e os dados podem ser apagados em manutenções ou reinicializações da hospedagem.</p></div>
+  <p style="margin-top:1rem"><a class="btn sec peq" href="#/${Sincro.estaLogado() ? "painel" : ""}">← Voltar</a></p></div></div>`;
+}
+
 /* ---------- roteador ---------- */
+let rotaId = 0;  // cada navegação ganha um número; telas atrasadas de rotas antigas se descartam
+const TITULOS = { "": "Sua rotina, sincronizada", login: "Entrar", cadastro: "Criar conta", recuperar: "Esqueci minha senha", painel: "Minhas rotinas",
+  manual: "Nova rotina manual", ia: "Nova rotina com IA", conta: "Minha conta", rotina: "Rotina", editar: "Editar rotina", privacidade: "Privacidade e termos" };
 async function rotear() {
+  const meu = ++rotaId;
   const [, rota = "", arg] = (location.hash || "#/").slice(1).split("/");
-  const publica = ["", "login", "cadastro", "recuperar"].includes(rota);
-  if (Sincro.estaLogado() && !usuario) { try { usuario = await Sincro.perfil(); } catch { Sincro.sair(); } }
+  const publica = ["", "login", "cadastro", "recuperar", "privacidade"].includes(rota);
+  if (Sincro.estaLogado() && !usuario) { try { usuario = await Sincro.perfil(); } catch (e) { if (e.status === 401) Sincro.sair(); } }
+  if (meu !== rotaId) return;
+  if (Sincro.estaLogado() && !usuario) {  // falha de rede ou do servidor: não derruba a sessão
+    renderTopo();
+    app.innerHTML = `<div class="pag"><div class="wrap"><p class="sub">Não foi possível carregar a sua conta agora. Verifique a conexão.</p><button class="btn" id="de-novo">Tentar de novo</button></div></div>`;
+    $("#de-novo").onclick = rotear; return;
+  }
   if (!Sincro.estaLogado() && !publica) { toast("Faça login para continuar.", true); return ir("#/login"); }
-  if (Sincro.estaLogado() && (rota === "login" || rota === "cadastro" || rota === "recuperar")) return ir("#/painel");
+  if (Sincro.estaLogado() && ["login", "cadastro", "recuperar"].includes(rota)) return ir("#/painel");
+  if ((rota === "rotina" || rota === "editar") && !/^\d+$/.test(arg || "")) return ir("#/painel");
   clearInterval(window.__rot); renderTopo(); window.scrollTo(0, 0);
+  document.title = (rota in TITULOS ? TITULOS[rota] : "Sincro") + " — Sincro";
   if (rota === "") telaInicio(); else if (rota === "login" || rota === "cadastro") telaAuth(rota); else if (rota === "recuperar") telaRecuperar();
-  else if (rota === "painel") telaPainel(); else if (rota === "manual") telaManual(); else if (rota === "ia") telaIA();
-  else if (rota === "conta") telaConta(); else if (rota === "rotina" && arg) telaRotina(arg); else if (rota === "editar" && arg) telaEditar(arg); else ir("#/");
+  else if (rota === "painel") telaPainel(); else if (rota === "manual") telaManual(); else if (rota === "ia") telaIA(); else if (rota === "privacidade") telaPrivacidade();
+  else if (rota === "conta") telaConta(); else if (rota === "rotina") telaRotina(arg); else if (rota === "editar") telaEditar(arg); else ir("#/");
   app.classList.remove("in"); void app.offsetWidth; app.classList.add("in"); animar(); app.focus({ preventScroll: true });
 }
 window.addEventListener("hashchange", rotear);
+$("#pular").addEventListener("click", e => { e.preventDefault(); app.focus(); });
 window.addEventListener("sincro:sessao-expirada", () => { usuario = null; toast("Sua sessão expirou. Entre novamente.", true); ir("#/login"); });
 window.addEventListener("scroll", () => $("#topo").classList.toggle("rolou", scrollY > 8), { passive: true });
 rotear();

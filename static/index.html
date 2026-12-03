@@ -5,14 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sincro — Sua rotina, sincronizada</title>
   <meta name="description" content="Sincro: monte uma rotina saudável, com ou sem inteligência artificial, e ganhe tempo para viver.">
+  <meta name="theme-color" content="#1d0239">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:title" content="Sincro — Sua rotina, sincronizada">
+  <meta property="og:description" content="Monte uma rotina saudável, com ou sem inteligência artificial, e ganhe tempo para viver.">
   <link rel="icon" type="image/png" href="img/favicon.png">
+  <link rel="apple-touch-icon" href="img/favicon.png">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+  <a class="pular" id="pular" href="#/">Pular para o conteúdo</a>
   <header class="topo" id="topo"></header>
-  <main id="app" tabindex="-1"></main>
-  <div id="carregando" class="overlay" hidden>
-    <div class="overlay-caixa"><div class="spinner"></div><h3 id="car-titulo">Carregando…</h3><p id="car-texto"></p></div>
+  <main id="app" tabindex="-1"><noscript><p style="padding:2rem">O Sincro precisa de JavaScript para funcionar. Ative-o no navegador e recarregue a página.</p></noscript></main>
+  <div id="carregando" class="overlay" role="alertdialog" aria-modal="true" aria-labelledby="car-titulo" aria-describedby="car-texto" hidden>
+    <div class="overlay-caixa"><div class="spinner" aria-hidden="true"></div><h3 id="car-titulo">Carregando…</h3><p id="car-texto"></p>
+      <button type="button" class="btn sec peq" id="car-cancelar" hidden>Cancelar</button></div>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="js/sincro-api.js"></script>

@@ -20,7 +20,7 @@ def caminho_db():
 def get_db():
     """Abre uma conexão por requisição e reaproveita dentro dela."""
     if "db" not in g:
-        g.db = sqlite3.connect(caminho_db())
+        g.db = sqlite3.connect(caminho_db(), timeout=10)
         g.db.row_factory = sqlite3.Row
         g.db.execute("PRAGMA foreign_keys = ON")
     return g.db
