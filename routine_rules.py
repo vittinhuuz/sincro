@@ -209,17 +209,31 @@ REGEX_FAIXA = re.compile(_P + r"\s*(?:-|–|—|às|as|até|ate|a)\s*" + _P, re.
 REGEX_TREINO = re.compile(r"trein|muscul|academia|exerc|corr(er|ida)|esporte|atividade f|caminhada")
 
 
-def extrair_compromissos(texto):
-    """Acha faixas como '8h às 12h', '14:00-18:00' no texto livre dos compromissos fixos."""
-    achados = []
-    for m in REGEX_FAIXA.finditer(texto or ""):
+TIPOS_OBRIGACAO = {"trabalho": ("trabalho", "Trabalho"), "escola": ("estudo", "Escola"), "faculdade": ("estudo", "Faculdade"),
+                   "curso": ("estudo", "Curso"), "outro": ("outro", "Compromisso fixo")}
+_RE_TRAB = re.compile(r"trabalh|expediente|emprego|est[aá]gio|servi[cç]o")
+_RE_ESTUDO = re.compile(r"escola|col[eé]gio|aula|faculdade|universidade|curso|estud")
+
+
+def extrair_obrigacoes(texto):
+    """Acha faixas como '8h às 12h' no texto e adivinha o tipo pela palavra próxima: [(ini, fim, tipo)]."""
+    t, achados = texto or "", []
+    for m in REGEX_FAIXA.finditer(t):
         h1, m1, h2, m2 = int(m[1]), int(m[2] or 0), int(m[3]), int(m[4] or 0)
         if h1 > 23 or h2 > 23 or m1 > 59 or m2 > 59:
             continue
-        faixa = (f"{h1:02d}:{m1:02d}", f"{h2:02d}:{m2:02d}")
-        if faixa[0] != faixa[1] and faixa not in achados:
-            achados.append(faixa)
+        ini, fim = f"{h1:02d}:{m1:02d}", f"{h2:02d}:{m2:02d}"
+        if ini == fim or any(a[:2] == (ini, fim) for a in achados):
+            continue
+        ctx = t[max(0, m.start() - 40):m.end() + 15].lower()
+        pt = max((x.start() for x in _RE_TRAB.finditer(ctx)), default=-1)
+        pe = max((x.start() for x in _RE_ESTUDO.finditer(ctx)), default=-1)
+        achados.append((ini, fim, "outro" if pt == pe == -1 else ("trabalho" if pt > pe else "estudo")))
     return achados[:6]
+
+
+def extrair_compromissos(texto):
+    return [(a, b) for a, b, _ in extrair_obrigacoes(texto)]
 
 
 def _eh_estudo(idade, texto):
@@ -233,7 +247,8 @@ def _livre(i, f, listas):
     return all(f <= x or i >= y for lista in listas for x, y in lista)
 
 
-def montar_rotina_basica(idade, acorda, dorme, trab_ini=None, trab_fim=None, texto="", compromissos="", peso=None):
+def montar_rotina_basica(idade, acorda, dorme, trab_ini=None, trab_fim=None, texto="", compromissos="", peso=None,
+                         obrigacoes=None, rotina_atual=""):
     """Monta uma rotina saudável por regras (sem IA). Devolve (itens, notas).
 
     Tudo é calculado em minutos a partir da hora de acordar, então funciona para qualquer horário
@@ -252,12 +267,25 @@ def montar_rotina_basica(idade, acorda, dorme, trab_ini=None, trab_fim=None, tex
         lista.append((i, min(i + duracao_min(ini, fim), 1440)))
         itens.append({"atividade": ativ, "inicio": ini, "fim": fim, "descricao": desc})
 
+    # atividades obrigatórias, em ordem de confiança: campos estruturados > expediente antigo > texto livre
     estudo = _eh_estudo(idade, texto)
+    cand = [(o["inicio"], o["fim"]) + TIPOS_OBRIGACAO[o["tipo"]] for o in (obrigacoes or [])]
     if trab_ini and trab_fim and trab_ini != trab_fim:
-        fixo(trab_ini, trab_fim, "estudo" if estudo else "trabalho", "Aulas" if estudo else "Expediente", obrig)
-    for ini, fim in extrair_compromissos(compromissos):
-        if (ini, fim) != (trab_ini, trab_fim):
-            fixo(ini, fim, "outro", "Compromisso fixo", blq)
+        cand.append((trab_ini, trab_fim) + (("estudo", "Aulas") if estudo else ("trabalho", "Trabalho")))
+    padrao = {"trabalho": ("trabalho", "Trabalho"), "estudo": ("estudo", "Aulas"), "outro": ("outro", "Compromisso fixo")}
+    cand += [(a, b) + padrao[k] for a, b, k in extrair_obrigacoes(rotina_atual) if k != "outro"]
+    cand += [(a, b) + padrao[k] for a, b, k in extrair_obrigacoes(compromissos)]
+    usados, lidos = [], []
+    for ini, fim, ativ, desc in cand:
+        if any(conflita(ini, fim, u0, u1) for u0, u1 in usados):
+            continue  # já coberto por outro bloco
+        usados.append((ini, fim))
+        fixo(ini, fim, ativ, desc, blq if ativ == "outro" else obrig)
+        lidos.append(f"{desc} {ini}–{fim}")
+    if lidos:
+        notas.append("Atividades obrigatórias consideradas: " + ", ".join(lidos) + ".")
+    else:
+        notas.append("Não identifiquei trabalho ou escola. Se você tem horários fixos, informe-os em “Atividades obrigatórias”.")
 
     # sono: se for curto demais para a idade, antecipa a hora de dormir (quando os horários fixos deixam)
     if 1440 - S < smin * 60:

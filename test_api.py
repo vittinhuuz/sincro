@@ -1,28 +1,33 @@
 """Teste automático da API: python test_api.py"""
 import os, tempfile
+os.environ["DATABASE_URL"] = ""  # os testes nunca devem tocar o banco de verdade
 os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "teste.db")
 os.environ["GEMINI_API_KEY"] = ""
 from app import app
+from datetime import date
+import email_service
+os.environ["EMAIL_SINCRONO"] = "1"
+nasc = lambda i: date(date.today().year - i, 1, 1).isoformat()
 
 c = app.test_client()
 def ok(cond, msg):
     print(("OK   " if cond else "FALHA"), msg); assert cond
 
-r = c.post("/api/auth/cadastro", json={"nome":"Vitor","sobrenome":"Silva","idade":19,"email":"v@x.com","senha":"Senha1234"})
+r = c.post("/api/auth/cadastro", json={"nome":"Vitor","sobrenome":"Silva","data_nascimento": nasc(19),"email":"v@x.com","senha":"Senha1234"})
 ok(r.status_code == 201, "cadastro")
 COD = r.json["codigo_recuperacao"]
 import re as _re
 ok(bool(_re.match(r"^[A-Z2-9]{4}(-[A-Z2-9]{4}){2}$", COD)), f"cadastro devolve código de recuperação ({COD})")
-ok(c.post("/api/auth/cadastro", json={"nome":"Vitor","sobrenome":"Silva","idade":19,"email":"v@x.com","senha":"Senha1234"}).status_code == 409, "e-mail duplicado bloqueado")
+ok(c.post("/api/auth/cadastro", json={"nome":"Vitor","sobrenome":"Silva","data_nascimento": nasc(19),"email":"v@x.com","senha":"Senha1234"}).status_code == 409, "e-mail duplicado bloqueado")
 ok(c.post("/api/auth/login", json={"email":"v@x.com","senha":"errada"}).status_code == 401, "login com senha errada")
 tok = c.post("/api/auth/login", json={"email":"v@x.com","senha":"Senha1234"}).json["token"]
 H = {"Authorization": f"Bearer {tok}"}
 # --- regras de cadastro ---
-base = {"nome":"Ana","sobrenome":"Lima","idade":20,"email":"ana@x.com","senha":"Senha1234"}
+base = {"nome":"Ana","sobrenome":"Lima","data_nascimento": nasc(20),"email":"ana@x.com","senha":"Senha1234"}
 ok(c.post("/api/auth/cadastro", json={**base,"senha":"abc"}).status_code == 400, "senha curta rejeitada")
 ok(c.post("/api/auth/cadastro", json={**base,"senha":"somenteletras"}).status_code == 400, "senha sem número rejeitada")
 ok(c.post("/api/auth/cadastro", json={**base,"confirmar_senha":"Outra1234"}).status_code == 400, "confirmação diferente rejeitada")
-ok(c.post("/api/auth/cadastro", json={**base,"idade":19.5}).status_code == 400, "idade decimal rejeitada")
+ok(c.post("/api/auth/cadastro", json={**base,"data_nascimento":"31/02/2000"}).status_code == 400, "idade decimal rejeitada")
 ok(c.post("/api/auth/cadastro", json={**base,"nome":"A1"}).status_code == 400, "nome inválido rejeitado")
 ok(c.post("/api/auth/cadastro", json={**base,"email":"V@X.COM"}).status_code == 409, "e-mail duplicado (maiúsculas) bloqueado")
 # --- alterar senha invalida token antigo ---
@@ -154,7 +159,7 @@ ok(len(c.get("/api/rotinas", headers={"Authorization": f"Bearer {_tok}"}).json) 
 os.environ["DEMO_EMAIL"] = ""
 
 # --- robustez, isolamento e regras dos modelos ---
-mk = lambda e: c.post("/api/auth/cadastro", json={"nome":"Ana","sobrenome":"Lima","idade":20,"email":e,"senha":"Senha1234"}).json["token"]
+mk = lambda e: c.post("/api/auth/cadastro", json={"nome":"Ana","sobrenome":"Lima","data_nascimento": nasc(20),"email":e,"senha":"Senha1234"}).json["token"]
 HA, HB = {"Authorization": "Bearer " + mk("ana2@x.com")}, {"Authorization": "Bearer " + mk("bia@x.com")}
 rid = c.post("/api/rotinas/manual", headers=HA, json={"itens":[{"atividade":"sono","inicio":"23:00","fim":"07:00"}]}).json["id"]
 ok(c.get(f"/api/rotinas/{rid}", headers=HB).status_code == 404, "usuário B não vê a rotina do A")
@@ -194,5 +199,69 @@ ok(rr["origem"] == "ia_fallback" and "fora das regras" in rr["motivo_fallback"],
 ok("balanco" in rr and rr["balanco"]["livre_min"] > 0, "resposta traz o balanço do dia")
 ai_service.requests.post = _orig
 os.environ["GEMINI_API_KEY"] = ""
+
+# --- data de nascimento ---
+ok(c.post("/api/auth/cadastro", json={**base,"email":"n1@x.com","data_nascimento":nasc(9)}).status_code == 400, "menor de 10 anos é rejeitado")
+ok(c.post("/api/auth/cadastro", json={**base,"email":"n2@x.com","data_nascimento":"2999-01-01"}).status_code == 400, "data futura é rejeitada")
+ok(c.post("/api/auth/cadastro", json={**base,"email":"n3@x.com","data_nascimento":nasc(33)}).json["usuario"]["idade"] == 33, "idade é calculada pela data de nascimento")
+ok(c.post("/api/auth/nascimento", headers=HA, json={"data_nascimento": nasc(30)}).json["usuario"]["idade"] == 30 and c.get("/api/auth/me", headers=HA).json["idade"] == 30, "salvar data de nascimento atualiza a idade")
+ok(_app.calcular_idade(date(2000, 12, 4), date(2026, 12, 3)) == 25 and _app.calcular_idade(date(2000, 12, 3), date(2026, 12, 3)) == 26, "idade muda no dia do aniversário")
+
+# --- esqueci a senha por e-mail ---
+enviados = []
+email_service.enviar_email = lambda para, assunto, texto: enviados.append((para, texto))
+_c = sqlite3.connect(database.caminho_db()); _c.execute("DELETE FROM tentativas_login"); _c.commit(); _c.close()
+ok(c.post("/api/auth/esqueci", json={"email": "naoexiste@x.com"}).status_code == 200 and not enviados, "esqueci: e-mail inexistente responde igual e não envia")
+r1 = c.post("/api/auth/esqueci", json={"email": "ana2@x.com"})
+ok(r1.status_code == 200 and len(enviados) == 1 and enviados[0][0] == "ana2@x.com", "esqueci: envia o e-mail para a conta")
+TOK = _re.search(r"#/redefinir/([\w-]+)", enviados[0][1]).group(1)
+ok(c.post("/api/auth/redefinir", json={"token": "x" * 43, "nova_senha": "Nova12345"}).status_code == 400, "redefinir: token inválido")
+ok(c.post("/api/auth/redefinir", json={"token": TOK, "nova_senha": "curta"}).status_code == 400, "redefinir: senha fraca rejeitada (token continua válido)")
+ok(c.post("/api/auth/redefinir", json={"token": TOK, "nova_senha": "Trocada9876", "confirmar_senha": "Trocada9876"}).status_code == 200, "redefinir: troca a senha")
+ok(c.post("/api/auth/redefinir", json={"token": TOK, "nova_senha": "Outra123456"}).status_code == 400, "redefinir: link só vale uma vez")
+ok(c.post("/api/auth/login", json={"email": "ana2@x.com", "senha": "Senha1234"}).status_code == 401 and c.post("/api/auth/login", json={"email": "ana2@x.com", "senha": "Trocada9876"}).status_code == 200, "redefinir: senha antiga sai, nova entra")
+ok(c.get("/api/auth/me", headers=HA).status_code == 401, "redefinir: sessões antigas são encerradas")
+_c = sqlite3.connect(database.caminho_db()); _c.execute("UPDATE redefinicoes_senha SET expira_em = 1"); _c.commit(); _c.close()
+c.post("/api/auth/esqueci", json={"email": "bia@x.com"}); TOK2 = _re.search(r"#/redefinir/([\w-]+)", enviados[-1][1]).group(1)
+_c = sqlite3.connect(database.caminho_db()); _c.execute("UPDATE redefinicoes_senha SET expira_em = 1"); _c.commit(); _c.close()
+ok(c.post("/api/auth/redefinir", json={"token": TOK2, "nova_senha": "Trocada9876"}).status_code == 400, "redefinir: link expirado")
+antes = len(enviados); [c.post("/api/auth/esqueci", json={"email": "bia@x.com"}) for _ in range(5)]
+ok(len(enviados) - antes <= 2, "esqueci: limite de pedidos por e-mail por hora")
+
+# --- plano B lê escola/trabalho (campos e texto livre) ---
+ia_corpo = {"rotina_atual": "Acordo cedo e vou para a escola, volto à tarde", "objetivos": "dormir melhor", "acorda": "06:00", "dorme": "22:00"}
+HB2 = {"Authorization": "Bearer " + c.post("/api/auth/login", json={"email": "bia@x.com", "senha": "Senha1234"}).json["token"]}
+r = c.post("/api/rotinas/ia", headers=HB2, json={**ia_corpo, "usar_ia": False, "obrigacoes": [{"tipo": "escola", "inicio": "07:00", "fim": "12:30"}, {"tipo": "curso", "inicio": "14:00", "fim": "16:00"}]})
+its = [(i["atividade"], i["inicio"], i["descricao"]) for i in r.json["itens"]]
+ok(r.status_code == 201 and r.json["origem"] == "ia_fallback" and ("estudo", "07:00", "Escola") in its and ("estudo", "14:00", "Curso") in its, "sem IA: lê as atividades obrigatórias informadas")
+ok(r.json.get("motivo_fallback") is None and "Atividades obrigatórias consideradas" in r.json["resumo"], "sem IA: não mostra erro e explica o que considerou")
+r = c.post("/api/rotinas/ia", headers=HB2, json={**ia_corpo, "usar_ia": False, "rotina_atual": "Acordo 6h, trabalho das 9h às 17h e durmo 22h"})
+ok(any(i["atividade"] == "trabalho" and i["inicio"] == "09:00" and i["fim"] == "17:00" for i in r.json["itens"]), "sem IA: lê trabalho escrito no texto da rotina")
+ok(c.post("/api/rotinas/ia", headers=HB2, json={**ia_corpo, "obrigacoes": [{"tipo": "marte", "inicio": "07:00", "fim": "08:00"}]}).status_code == 400, "obrigação com tipo inválido é rejeitada")
+it2, nt2 = _r.montar_rotina_basica(16, "06:00", "22:00", obrigacoes=[{"tipo": "escola", "inicio": "07:00", "fim": "12:30"}, {"tipo": "trabalho", "inicio": "14:00", "fim": "17:00"}])
+ok(sum(i["atividade"] in ("estudo", "trabalho") for i in it2) == 2 and not _r.avisos_graves(_r.analisar(it2, 16)), "escola de manhã + trabalho à tarde no mesmo dia, sem conflitos graves")
+
+# --- camada de banco (Postgres): tradução de SQL e linhas, com uma conexão de mentira ---
+import database as _db
+ok(_db._traduzir("SELECT * FROM t WHERE a = ? AND b NOT LIKE 'ia|%'") == "SELECT * FROM t WHERE a = %s AND b NOT LIKE 'ia|%%'", "Postgres: '?' vira '%s' e o '%' do LIKE é protegido")
+class _D:
+    def __init__(s, n): s.name = n
+class _FCur:
+    def __init__(s, log): s.log, s.description, s._r = log, None, None
+    def execute(s, sql, p=()):
+        s.log.append(sql)
+        if "RETURNING" in sql: s.description, s._r = [_D("id")], (7,)
+        elif sql.startswith("SELECT"): s.description, s._r = [_D("a"), _D("b")], (1, "x")
+    def executemany(s, sql, lista): s.log.append(sql)
+    def fetchone(s): return s._r
+class _FCon:
+    def __init__(s): s.log = []
+    def cursor(s): return _FCur(s.log)
+pg = _db.ConexaoPG(_FCon())
+ok(pg.execute("INSERT INTO rotinas (a) VALUES (?)", (1,)).lastrowid == 7 and pg._con.log[-1].endswith("RETURNING id"), "Postgres: INSERT devolve o id (lastrowid)")
+pg.execute("INSERT INTO tentativas_login (chave, quando) VALUES (?, ?)", ("a", 1))
+ok("RETURNING" not in pg._con.log[-1], "Postgres: tabela sem coluna id não recebe RETURNING")
+linha = pg.execute("SELECT a, b FROM t WHERE x = ?", (1,)).fetchone(); n1, n2 = linha
+ok(linha["a"] == 1 and linha[1] == "x" and dict(linha) == {"a": 1, "b": "x"} and (n1, n2) == (1, "x"), "Postgres: linha funciona por nome, posição, dict e desempacotamento")
 
 print("\nTudo certo!")
