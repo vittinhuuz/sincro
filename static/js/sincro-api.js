@@ -74,7 +74,16 @@ const Sincro = (() => {
         codigo_recuperacao: d.codigo_recuperacao
       };
     },
+ solicitarRecuperacao: email =>
+      chamar("POST", "/auth/esqueci", { email }),
 
+    redefinirSenha: (token, nova_senha, confirmar_senha) =>
+      chamar("POST", "/auth/redefinir", {
+        token,
+        nova_senha,
+        confirmar_senha
+      }),
+      
     async recuperarSenha({
       email,
       codigo,

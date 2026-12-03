@@ -306,32 +306,165 @@ function telaAuth(modo) {
   };
 }
 
+
 function telaRecuperar() {
   app.innerHTML = `<div class="auth"><div class="lado" role="img" aria-label="Logo do Sincro"><div class="brilho"></div></div>
-  <div class="form"><div><h1>Esqueci minha senha</h1>
-    <p class="sub" style="color:var(--mut)">Informe o e-mail, o código de recuperação que você recebeu ao criar a conta e escolha uma nova senha.</p>
-    <form id="f" novalidate><div id="msg" class="alerta" role="alert" hidden></div>
-      <div class="campo"><label for="email">E-mail</label><input id="email" type="email" autocomplete="email" maxlength="120" required></div>
-      <div class="campo"><label for="cod">Código de recuperação</label><input id="cod" class="mono" maxlength="20" placeholder="XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" required></div>
-      ${senhaBox("nova", "Nova senha", "new-password", true)}${senhaBox("conf", "Confirmar nova senha", "new-password")}
-      <button class="btn bloco" id="enviar">Redefinir senha</button></form>
-    <p style="margin-top:1.2rem"><a href="#/login">← Voltar para o login</a></p>
-    <p class="dica">Perdeu o código também? Sem envio de e-mail, não há como recuperar a conta; crie uma nova conta.</p></div></div></div>`;
-  ligarSenhas();
-  $("#cod").addEventListener("input", e => { const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12); e.target.value = v.match(/.{1,4}/g)?.join("-") || ""; });
+  <div class="form"><div>
+    <h1>Recuperar senha</h1>
+    <p class="sub" style="color:var(--mut)">Informe seu e-mail para receber um link de recuperação.</p>
+    <form id="f" novalidate>
+      <div id="msg" class="alerta" role="alert" hidden></div>
+      <div class="campo">
+        <label for="email">E-mail cadastrado</label>
+        <input id="email" type="email" autocomplete="email" maxlength="120" required>
+      </div>
+      <button class="btn bloco" id="enviar">Enviar link de recuperação</button>
+    </form>
+    <p style="margin-top:1.2rem"><a href="#/recuperar-codigo">Recuperar usando código</a></p>
+    <p><a href="#/login">← Voltar para o login</a></p>
+  </div></div></div>`;
+
   $("#f").onsubmit = async e => {
-    e.preventDefault(); alerta("");
-    if (!$("#email").checkValidity() || !$("#email").value.trim()) return alerta("Informe um e-mail válido.");
-    if ($("#cod").value.replace(/-/g, "").length !== 12) return alerta("O código tem 12 caracteres (XXXX-XXXX-XXXX).");
-    const se = senhaErro($("#nova").value); if (se) return alerta(se); if ($("#nova").value !== $("#conf").value) return alerta("As senhas não coincidem.");
-    const b = $("#enviar"); b.disabled = true; b.classList.add("carrega");
+    e.preventDefault();
+    alerta("");
+
+    const email = $("#email").value.trim();
+
+    if (!$("#email").checkValidity() || !email) {
+      return alerta("Informe um e-mail válido.");
+    }
+
+    const b = $("#enviar");
+    b.disabled = true;
+    b.classList.add("carrega");
+
     try {
-      usuario = await Sincro.recuperarSenha({ email: $("#email").value.trim(), codigo: $("#cod").value, nova_senha: $("#nova").value, confirmar_senha: $("#conf").value });
-      const cod = usuario.codigo_recuperacao; delete usuario.codigo_recuperacao; renderTopo();
-      mostrarCodigo(cod, "Senha redefinida! ✅", () => { toast(`Bem-vindo de volta, ${usuario.nome}!`); ir("#/painel"); });
-    } catch (err) { alerta(err.message); b.disabled = false; b.classList.remove("carrega"); }
+      const r = await Sincro.solicitarRecuperacao(email);
+      app.innerHTML = `<div class="auth"><div class="lado"></div>
+        <div class="form"><div>
+          <h1>Verifique seu e-mail</h1>
+          <p class="sub">Se o endereço estiver cadastrado, você receberá um link para redefinir sua senha.</p>
+          <a class="btn bloco" href="#/login">Voltar para o login</a>
+        </div></div></div>`;
+    } catch (err) {
+      alerta(err.message);
+      b.disabled = false;
+      b.classList.remove("carrega");
+    }
   };
 }
+
+function telaRecuperarCodigo() {
+  app.innerHTML = `<div class="auth"><div class="lado"></div>
+  <div class="form"><div>
+    <h1>Recuperar com código</h1>
+    <p class="sub">Informe seu e-mail, código de recuperação e nova senha.</p>
+    <form id="f" novalidate>
+      <div id="msg" class="alerta" role="alert" hidden></div>
+      <div class="campo"><label for="email">E-mail</label><input id="email" type="email" required></div>
+      <div class="campo"><label for="cod">Código de recuperação</label><input id="cod" class="mono" maxlength="14" placeholder="XXXX-XXXX-XXXX" required></div>
+      ${senhaBox("nova", "Nova senha", "new-password", true)}
+      ${senhaBox("conf", "Confirmar nova senha", "new-password")}
+      <button class="btn bloco" id="enviar">Redefinir senha</button>
+    </form>
+    <p style="margin-top:1.2rem"><a href="#/recuperar">← Recuperar por e-mail</a></p>
+  </div></div></div>`;
+
+  ligarSenhas();
+
+  $("#cod").addEventListener("input", e => {
+    const v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+    e.target.value = v.match(/.{1,4}/g)?.join("-") || "";
+  });
+
+  $("#f").onsubmit = async e => {
+    e.preventDefault();
+    alerta("");
+
+    if (!$("#email").checkValidity() || !$("#email").value.trim())
+      return alerta("Informe um e-mail válido.");
+
+    if ($("#cod").value.replace(/-/g, "").length !== 12)
+      return alerta("O código tem 12 caracteres.");
+
+    const se = senhaErro($("#nova").value);
+    if (se) return alerta(se);
+
+    if ($("#nova").value !== $("#conf").value)
+      return alerta("As senhas não coincidem.");
+
+    const b = $("#enviar");
+    b.disabled = true;
+    b.classList.add("carrega");
+
+    try {
+      usuario = await Sincro.recuperarSenha({
+        email: $("#email").value.trim(),
+        codigo: $("#cod").value,
+        nova_senha: $("#nova").value,
+        confirmar_senha: $("#conf").value
+      });
+
+      const cod = usuario.codigo_recuperacao;
+      delete usuario.codigo_recuperacao;
+      renderTopo();
+
+      mostrarCodigo(cod, "Senha redefinida!", () => {
+        toast("Senha redefinida com sucesso!");
+        ir("#/painel");
+      });
+    } catch (err) {
+      alerta(err.message);
+      b.disabled = false;
+      b.classList.remove("carrega");
+    }
+  };
+}
+
+function telaRedefinir(token) {
+  app.innerHTML = `<div class="auth"><div class="lado"></div>
+  <div class="form"><div>
+    <h1>Nova senha</h1>
+    <p class="sub">Escolha uma nova senha para sua conta.</p>
+    <form id="f" novalidate>
+      <div id="msg" class="alerta" role="alert" hidden></div>
+      ${senhaBox("nova", "Nova senha", "new-password", true)}
+      ${senhaBox("conf", "Confirmar nova senha", "new-password")}
+      <button class="btn bloco" id="enviar">Salvar nova senha</button>
+    </form>
+  </div></div></div>`;
+
+  ligarSenhas();
+
+  $("#f").onsubmit = async e => {
+    e.preventDefault();
+    alerta("");
+
+    const nova = $("#nova").value;
+    const confirmar = $("#conf").value;
+
+    const se = senhaErro(nova);
+    if (se) return alerta(se);
+
+    if (nova !== confirmar)
+      return alerta("As senhas não coincidem.");
+
+    const b = $("#enviar");
+    b.disabled = true;
+    b.classList.add("carrega");
+
+    try {
+      await Sincro.redefinirSenha(token, nova, confirmar);
+      toast("Senha alterada com sucesso!");
+      ir("#/login");
+    } catch (err) {
+      alerta(err.message);
+      b.disabled = false;
+      b.classList.remove("carrega");
+    }
+  };
+}
+
 
 function telaConta() {
   const ini = (usuario.nome[0] + usuario.sobrenome[0]).toUpperCase();
@@ -519,33 +652,118 @@ function telaPrivacidade() {
   <p style="margin-top:1rem"><a class="btn sec peq" href="#/${Sincro.estaLogado() ? "painel" : ""}">← Voltar</a></p></div></div>`;
 }
 
+
 /* ---------- roteador ---------- */
-let rotaId = 0;  // cada navegação ganha um número; telas atrasadas de rotas antigas se descartam
-const TITULOS = { "": "Sua rotina, sincronizada", login: "Entrar", cadastro: "Criar conta", recuperar: "Esqueci minha senha", painel: "Minhas rotinas",
-  manual: "Nova rotina manual", ia: "Nova rotina com IA", conta: "Minha conta", rotina: "Rotina", editar: "Editar rotina", privacidade: "Privacidade e termos" };
+let rotaId = 0;
+
+const TITULOS = {
+  "": "Sua rotina, sincronizada",
+  login: "Entrar",
+  cadastro: "Criar conta",
+  recuperar: "Recuperar senha",
+  "recuperar-codigo": "Recuperar com código",
+  redefinir: "Nova senha",
+  painel: "Minhas rotinas",
+  manual: "Nova rotina manual",
+  ia: "Nova rotina com IA",
+  conta: "Minha conta",
+  rotina: "Rotina",
+  editar: "Editar rotina",
+  privacidade: "Privacidade e termos"
+};
+
 async function rotear() {
   const meu = ++rotaId;
   const [, rota = "", arg] = (location.hash || "#/").slice(1).split("/");
-  const publica = ["", "login", "cadastro", "recuperar", "privacidade"].includes(rota);
-  if (Sincro.estaLogado() && !usuario) { try { usuario = await Sincro.perfil(); } catch (e) { if (e.status === 401) Sincro.sair(); } }
-  if (meu !== rotaId) return;
-  if (Sincro.estaLogado() && !usuario) {  // falha de rede ou do servidor: não derruba a sessão
-    renderTopo();
-    app.innerHTML = `<div class="pag"><div class="wrap"><p class="sub">Não foi possível carregar a sua conta agora. Verifique a conexão.</p><button class="btn" id="de-novo">Tentar de novo</button></div></div>`;
-    $("#de-novo").onclick = rotear; return;
+
+  const publica = [
+    "", "login", "cadastro", "recuperar",
+    "recuperar-codigo", "redefinir", "privacidade"
+  ].includes(rota);
+
+  if (Sincro.estaLogado() && !usuario) {
+    try {
+      usuario = await Sincro.perfil();
+    } catch (e) {
+      if (e.status === 401) Sincro.sair();
+    }
   }
-  if (!Sincro.estaLogado() && !publica) { toast("Faça login para continuar.", true); return ir("#/login"); }
-  if (Sincro.estaLogado() && ["login", "cadastro", "recuperar"].includes(rota)) return ir("#/painel");
-  if ((rota === "rotina" || rota === "editar") && !/^\d+$/.test(arg || "")) return ir("#/painel");
-  clearInterval(window.__rot); renderTopo(); window.scrollTo(0, 0);
+
+  if (meu !== rotaId) return;
+
+  if (Sincro.estaLogado() && !usuario) {
+    renderTopo();
+    app.innerHTML = `<div class="pag"><div class="wrap">
+      <p class="sub">Não foi possível carregar sua conta agora. Verifique a conexão.</p>
+      <button class="btn" id="de-novo">Tentar de novo</button>
+    </div></div>`;
+    $("#de-novo").onclick = rotear;
+    return;
+  }
+
+  if (!Sincro.estaLogado() && !publica) {
+    toast("Faça login para continuar.", true);
+    return ir("#/login");
+  }
+
+  if (Sincro.estaLogado() && [
+    "login", "cadastro", "recuperar",
+    "recuperar-codigo", "redefinir"
+  ].includes(rota)) {
+    return ir("#/painel");
+  }
+
+  if ((rota === "rotina" || rota === "editar") && !/^\d+$/.test(arg || "")) {
+    return ir("#/painel");
+  }
+
+  if (rota === "redefinir" && !arg) {
+    return ir("#/recuperar");
+  }
+
+  clearInterval(window.__rot);
+  renderTopo();
+  window.scrollTo(0, 0);
+
   document.title = (rota in TITULOS ? TITULOS[rota] : "Sincro") + " — Sincro";
-  if (rota === "") telaInicio(); else if (rota === "login" || rota === "cadastro") telaAuth(rota); else if (rota === "recuperar") telaRecuperar();
-  else if (rota === "painel") telaPainel(); else if (rota === "manual") telaManual(); else if (rota === "ia") telaIA(); else if (rota === "privacidade") telaPrivacidade();
-  else if (rota === "conta") telaConta(); else if (rota === "rotina") telaRotina(arg); else if (rota === "editar") telaEditar(arg); else ir("#/");
-  app.classList.remove("in"); void app.offsetWidth; app.classList.add("in"); animar(); app.focus({ preventScroll: true });
+
+  if (rota === "") telaInicio();
+  else if (rota === "login" || rota === "cadastro") telaAuth(rota);
+  else if (rota === "recuperar") telaRecuperar();
+  else if (rota === "recuperar-codigo") telaRecuperarCodigo();
+  else if (rota === "redefinir") telaRedefinir(arg);
+  else if (rota === "painel") telaPainel();
+  else if (rota === "manual") telaManual();
+  else if (rota === "ia") telaIA();
+  else if (rota === "privacidade") telaPrivacidade();
+  else if (rota === "conta") telaConta();
+  else if (rota === "rotina") telaRotina(arg);
+  else if (rota === "editar") telaEditar(arg);
+  else ir("#/");
+
+  app.classList.remove("in");
+  void app.offsetWidth;
+  app.classList.add("in");
+  animar();
+  app.focus({ preventScroll: true });
 }
+
 window.addEventListener("hashchange", rotear);
-$("#pular").addEventListener("click", e => { e.preventDefault(); app.focus(); });
-window.addEventListener("sincro:sessao-expirada", () => { usuario = null; toast("Sua sessão expirou. Entre novamente.", true); ir("#/login"); });
-window.addEventListener("scroll", () => $("#topo").classList.toggle("rolou", scrollY > 8), { passive: true });
+
+$("#pular").addEventListener("click", e => {
+  e.preventDefault();
+  app.focus();
+});
+
+window.addEventListener("sincro:sessao-expirada", () => {
+  usuario = null;
+  toast("Sua sessão expirou. Entre novamente.", true);
+  ir("#/login");
+});
+
+window.addEventListener("scroll", () =>
+  $("#topo").classList.toggle("rolou", scrollY > 8),
+  { passive: true }
+);
+
 rotear();
